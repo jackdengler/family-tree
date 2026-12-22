@@ -108,8 +108,21 @@
   }
   function result(pt, level) { return { lat: pt[0], lon: pt[1], level: level, approx: level !== "town" }; }
 
+  // A bracketed remark ("York, Maine (Massachusetts Bay)") must not override the
+  // place itself, so it is only consulted when the rest cannot be located.
   function lookup(geo, place) {
     if (!place) return null;
+    var bare = String(place).replace(/\([^)]*\)/g, " ").trim();
+    if (bare && bare !== place) {
+      var direct = locate(geo, bare);
+      var full = locate(geo, place);
+      if (direct && (direct.level !== "country" || !full || full.level === "country" || full.level === "state")) return direct;
+      return full || direct;
+    }
+    return locate(geo, place);
+  }
+
+  function locate(geo, place) {
     var raw = String(place).replace(/[()]/g, ",").split(/[,;\/]/).map(function (s) { return s.trim(); }).filter(Boolean);
     var parts = raw.map(function (s) { return strip(norm(s)); });
     if (!parts.length) return null;

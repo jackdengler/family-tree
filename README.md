@@ -33,7 +33,7 @@ css/custom.css       Heirloom styling layered on top of Tailwind
 js/data.enc.js       window.FAMILY_DATA_ENC — encrypted family data (ciphertext only)
 js/app.js            Unlock gate + all interactivity (tree, modal, search, theme)
 .nojekyll            Tells GitHub Pages to serve files as-is
-js/modern.js         Modern design (fan chart, panel, Timeline, Places, Summary)
+js/modern.js         Modern design (fan chart, panel, Timeline, Places, Summary, Research)
 css/modern.css       Styles for the modern design
 js/geo.js            Generated public map data, loaded on demand
 js/geo-lookup.js     Offline place-name matching
@@ -46,7 +46,7 @@ The archive has two interchangeable interfaces over the same decrypted data:
 
 - **Classic** (`js/app.js`, `css/custom.css`) — the original parchment map. The default.
 - **Modern** (`js/modern.js`, `css/modern.css`) — a fan chart coloured by grandparent
-  line, a side panel per person, and Timeline, Places and Summary views.
+  line, a side panel per person, and Timeline, Places, Summary and Research views.
 
 Switch with **New look** in the classic header and **Classic** in the modern one. The
 choice is remembered on that device (`localStorage`, `dengler-design`).
