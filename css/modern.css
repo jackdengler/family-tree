@@ -107,6 +107,9 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-panel h3 { font: 400 20px/1.3 var(--m-serif) !important; letter-spacing: -.015em; }
 .m-person-head { display: flex; gap: 16px; align-items: center; margin-bottom: 18px; }
 .m-person-head h2 + p { margin-top: 4px !important; }
+.m-voyage { color: var(--voyage); font-size: 13px; font-weight: 500; }
+.m-panel .modal-heritage { margin: 0; }
+.m-panel .heritage-row { font-size: 13px; }
 .m-place-head { margin-bottom: 16px; }
 .m-place-head h2 { margin-bottom: 6px !important; }
 .m-avatar { flex: none; display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: color-mix(in srgb, var(--b, var(--m-line)) 62%, var(--m-card)); font: italic 400 15px/1 var(--m-serif); letter-spacing: -.04em; }
