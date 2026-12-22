@@ -1,0 +1,1428 @@
+/* Modern design — an alternative interface over the same decrypted data.
+   js/app.js owns unlocking, locking and the classic design, and hands this
+   module the data through ModernUI.mount(data, api). Nothing here stores or
+   transmits family data; unmount() removes every trace of it from the page. */
+(function () {
+  "use strict";
+
+  var root = document.getElementById("modern");
+  var api = null, DATA = null, people = {}, sources = {};
+  var kids = {};            // personId -> child ids
+  var branchOf = {};        // personId -> 0..3 (grandparent line), or -1
+  var ancestors = {};       // direct-line ids
+  var events = [];
+  var view = "tree";
+  var panel = null;         // { type, id }
+  var ui = {};              // live element references
+  var cleanup = [];         // window-level listeners to drop on unmount
+
+  /* =================================================================
+     Utilities
+     ================================================================= */
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function btn(cls, text, onClick, label) {
+    var b = el("button", cls, text);
+    b.type = "button";
+    if (label) b.setAttribute("aria-label", label);
+    if (onClick) b.addEventListener("click", onClick);
+    return b;
+  }
+  function svg(tag, attrs, cls) {
+    var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    if (cls) n.setAttribute("class", cls);
+    return n;
+  }
+  var ICONS = {
+    search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5",
+    close: "M6 6l12 12M18 6L6 18",
+    chevron: "M7 10l5 5 5-5",
+    right: "M10 7l5 5-5 5",
+    layers: "M12 4l8 4-8 4-8-4 8-4zM4 12l8 4 8-4M4 16l8 4 8-4",
+    fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+    calendar: "M5 6h14v14H5zM5 10h14M9 3v4M15 3v4",
+    tree: "M6 5h4v4H6zM14 5h4v4h-4zM10 15h4v4h-4zM8 9v3h8V9M12 12v3",
+    path: "M6 6h8a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h8",
+    print: "M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z",
+    swap: "M4 8h14l-3-3M20 16H6l3 3"
+  };
+  function icon(name) {
+    var s = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, "m-icon");
+    s.appendChild(svg("path", { d: ICONS[name] }));
+    return s;
+  }
+  function listen(target, type, fn, opts) {
+    target.addEventListener(type, fn, opts);
+    cleanup.push(function () { target.removeEventListener(type, fn, opts); });
+  }
+  function plural(n, one, many) { return n.toLocaleString() + " " + (n === 1 ? one : (many || one + "s")); }
+  function exists(id) { return !!people[id]; }
+  function shortName(p) {
+    var n = p.name || {};
+    return [n.first, n.last].filter(Boolean).join(" ") || "Unknown";
+  }
+  function birthSurname(p) { var n = p.name || {}; return n.maidenName || n.last || ""; }
+  function initials(p) {
+    var n = p.name || {};
+    return ((n.first || "?").charAt(0) + (n.last || "").charAt(0)).toUpperCase();
+  }
+  function lifespan(p) { return api.lifespanText(p).replace("–", " – "); }
+  function yearNum(evt) {
+    var m = evt && evt.date && String(evt.date).match(/^(\d{4})/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+  function birthYear(p) { var y = yearNum(p.birth); return y == null ? yearNum(p.death) : y; }
+  function avatar(p, cls) {
+    var b = branchOf[p.id];
+    var a = el("span", "m-avatar " + (cls || "") + (b >= 0 ? " m-b" + b : ""), initials(p));
+    a.setAttribute("aria-hidden", "true");
+    return a;
+  }
+
+  /* =================================================================
+     Derived data
+     ================================================================= */
+  function derive() {
+    kids = {}; branchOf = {}; ancestors = {}; events = [];
+    Object.keys(people).forEach(function (id) {
+      (people[id].parents || []).forEach(function (pid) { (kids[pid] || (kids[pid] = [])).push(id); });
+    });
+    Object.keys(kids).forEach(function (id) {
+      kids[id].sort(function (a, b) { return (birthYear(people[a]) || 9999) - (birthYear(people[b]) || 9999); });
+    });
+
+    function mark(id, b) {
+      if (!exists(id) || ancestors[id]) return;
+      ancestors[id] = true;
+      branchOf[id] = b;
+      (people[id].parents || []).forEach(function (pid) { mark(pid, b); });
+    }
+    ancestors[DATA.root] = true;
+    branchOf[DATA.root] = -1;
+    parentSlots(people[DATA.root]).forEach(function (pid, side) {
+      if (!pid) return;
+      ancestors[pid] = true;
+      branchOf[pid] = side * 2;
+      parentSlots(people[pid]).forEach(function (gid, k) { if (gid) mark(gid, side * 2 + k); });
+    });
+
+    var seenMarriage = {};
+    Object.keys(people).forEach(function (id) {
+      var p = people[id];
+      ["birth", "death"].forEach(function (type) {
+        var e = p[type];
+        if (e && (e.date || e.place)) events.push({ type: type, ids: [id], evt: e, year: yearNum(e), place: e.place || null });
+      });
+      (p.spouses || []).forEach(function (sp) {
+        var m = sp.marriage;
+        if (!m || !(m.date || m.place)) return;
+        var key = [id, sp.personId].sort().join("+") + "|" + (m.date || "");
+        if (seenMarriage[key]) return;
+        seenMarriage[key] = 1;
+        events.push({ type: "marriage", ids: [id, sp.personId].filter(exists), evt: m, year: yearNum(m), place: m.place || null });
+      });
+    });
+    events.sort(function (a, b) {
+      if (a.year == null || b.year == null) return (a.year == null) - (b.year == null);
+      return a.year - b.year || String(a.evt.date).localeCompare(String(b.evt.date));
+    });
+  }
+
+  // [father, mother] — falls back to listed order when sex is not recorded.
+  function parentSlots(p) {
+    var ids = ((p && p.parents) || []).filter(exists).slice(0, 2);
+    if (ids.length === 1) return people[ids[0]].sex === "F" ? [null, ids[0]] : [ids[0], null];
+    if (ids.length === 2 && people[ids[0]].sex === "F" && people[ids[1]].sex !== "F") ids.reverse();
+    return ids;
+  }
+
+  // Every line of descent from an ancestor down to the root person. Cousin
+  // marriages mean an early ancestor can be reached more than one way.
+  function descentPaths(id) {
+    var out = [];
+    (function walk(cur, path) {
+      if (out.length >= 50 || path.indexOf(cur) !== -1) return;
+      var next = path.concat(cur);
+      if (cur === DATA.root) { out.push(next); return; }
+      (kids[cur] || []).forEach(function (k) { if (ancestors[k]) walk(k, next); });
+    })(id, []);
+    return out;
+  }
+
+  function eventLabel(e, forId) {
+    if (e.type === "birth") return "Birth";
+    if (e.type === "death") return "Death";
+    var other = forId && e.ids.filter(function (i) { return i !== forId; })[0];
+    return other ? "Marriage to " + shortName(people[other]) : "Marriage";
+  }
+  function eventDate(e) { return api.precisionDate(e.evt) || "Date unknown"; }
+
+  /* =================================================================
+     Pan / zoom, shared by the fan chart and the map
+     view = { x, y, k }: screen = k * point + (x, y)
+     ================================================================= */
+  function panZoom(target, opts) {
+    var v = { x: 0, y: 0, k: 1 }, raf = 0;
+    var pts = {}, last = null, moved = false;
+
+    // Never let the content be dragged completely out of sight.
+    function commit() {
+      var b = opts.bounds(), w = target.clientWidth, h = target.clientHeight, m = Math.min(w, h) / 4;
+      v.x = Math.max(m - b.x1 * v.k, Math.min(w - m - b.x0 * v.k, v.x));
+      v.y = Math.max(m - b.y1 * v.k, Math.min(h - m - b.y0 * v.k, v.y));
+      opts.onChange(v);
+    }
+    function clampK(k) { return Math.max(opts.min(), Math.min(opts.max, k)); }
+    function stop() { window.cancelAnimationFrame(raf); }
+    function zoomAt(cx, cy, k) {
+      k = clampK(k);
+      v.x = cx - (cx - v.x) * (k / v.k);
+      v.y = cy - (cy - v.y) * (k / v.k);
+      v.k = k;
+      commit();
+    }
+    function animateTo(to) {
+      stop();
+      to.k = clampK(to.k);
+      if (api.prefersReducedMotion()) { v = to; commit(); return; }
+      // Interpolate the point at the centre of the screen so that combined
+      // zooms and pans travel in a straight line.
+      var w = target.clientWidth / 2, h = target.clientHeight / 2;
+      var a = { x: (w - v.x) / v.k, y: (h - v.y) / v.k, k: v.k };
+      var b = { x: (w - to.x) / to.k, y: (h - to.y) / to.k, k: to.k };
+      var t0 = null;
+      raf = window.requestAnimationFrame(function step(t) {
+        if (t0 == null) t0 = t;
+        var p = Math.min(1, (t - t0) / 520), s = 1 - Math.pow(1 - p, 3);
+        var k = a.k * Math.pow(b.k / a.k, s);
+        var f = Math.abs(b.k - a.k) < 1e-6 * a.k ? s : (1 / a.k - 1 / k) / (1 / a.k - 1 / b.k);
+        v = { k: k, x: w - (a.x + (b.x - a.x) * f) * k, y: h - (a.y + (b.y - a.y) * f) * k };
+        commit();
+        if (p < 1) raf = window.requestAnimationFrame(step);
+      });
+    }
+    function local(e) {
+      var r = target.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    function gesture() {
+      var ids = Object.keys(pts);
+      if (!ids.length) return null;
+      var a = pts[ids[0]];
+      if (ids.length === 1) return { x: a.x, y: a.y, d: 0 };
+      var b = pts[ids[1]];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+    }
+
+    target.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      stop();
+      var p = local(e);
+      var dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      zoomAt(p.x, p.y, v.k * Math.exp(-Math.max(-120, Math.min(120, dy)) * (e.ctrlKey ? 0.01 : 0.0022)));
+    }, { passive: false });
+    target.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      stop();
+      if (!Object.keys(pts).length) moved = false;
+      pts[e.pointerId] = local(e);
+      last = gesture();
+    });
+    target.addEventListener("pointermove", function (e) {
+      if (!pts[e.pointerId]) return;
+      var before = pts[e.pointerId], now = local(e);
+      if (!moved && Object.keys(pts).length === 1 && Math.hypot(now.x - before.x, now.y - before.y) < 5) return;
+      if (!moved) {
+        moved = true;
+        // Capture only once it is a drag, so plain clicks still reach people.
+        Object.keys(pts).forEach(function (id) { try { target.setPointerCapture(+id); } catch (err) {} });
+        target.classList.add("is-dragging");
+      }
+      pts[e.pointerId] = now;
+      var g = gesture();
+      v.x += g.x - last.x;
+      v.y += g.y - last.y;
+      if (g.d && last.d) zoomAt(g.x, g.y, v.k * g.d / last.d);
+      else commit();
+      last = g;
+    });
+    function end(e) {
+      if (!pts[e.pointerId]) return;
+      delete pts[e.pointerId];
+      last = gesture();
+      if (!last) target.classList.remove("is-dragging");
+    }
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+    target.addEventListener("pointerleave", function (e) { if (!moved) end(e); });
+    // Swallow the click that ends a drag.
+    target.addEventListener("click", function (e) {
+      if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; }
+    }, true);
+
+    return {
+      get: function () { return v; },
+      set: function (n) { stop(); v = { x: n.x, y: n.y, k: clampK(n.k) }; commit(); },
+      to: animateTo,
+      by: function (f) {
+        var w = target.clientWidth / 2, h = target.clientHeight / 2, k = clampK(v.k * f);
+        animateTo({ k: k, x: w - (w - v.x) * (k / v.k), y: h - (h - v.y) * (k / v.k) });
+      },
+      stop: stop
+    };
+  }
+
+  // Part of the stage not covered by the open side panel or the control bars.
+  function freeArea() {
+    var w = ui.stage.clientWidth, h = ui.stage.clientHeight;
+    var wide = w > 760;
+    return { x: 0, y: 64, w: panel && wide ? w - 440 : w, h: (panel && !wide ? h * 0.42 : h - (wide ? 76 : 124)) - 64 };
+  }
+
+  /* =================================================================
+     Fan chart
+     ================================================================= */
+  var fan = null;
+  var ROOT_R = 92, SPREAD = 210;             // degrees covered by the fan
+  function ringOuter(g) { return g === 0 ? ROOT_R : ROOT_R + Math.min(g, 2) * 74 + Math.max(0, g - 2) * 128; }
+  function polar(r, deg) {
+    var a = (deg - 90) * Math.PI / 180;
+    return [r * Math.cos(a), r * Math.sin(a)];
+  }
+  function wedge(r0, r1, a0, a1) {
+    var p = [polar(r0, a0), polar(r1, a0), polar(r1, a1), polar(r0, a1)].map(function (q) {
+      return q[0].toFixed(2) + " " + q[1].toFixed(2);
+    });
+    var big = a1 - a0 > 180 ? 1 : 0;
+    return "M" + p[0] + "L" + p[1] + "A" + r1 + " " + r1 + " 0 " + big + " 1 " + p[2] +
+      "L" + p[3] + "A" + r0 + " " + r0 + " 0 " + big + " 0 " + p[0] + "Z";
+  }
+
+  // Build a pedigree of path nodes. The same person may appear in several.
+  function pedigree(maxGen) {
+    var count = 0, deepest = 0;
+    function node(id, gen, branch, line) {
+      if (line.indexOf(id) !== -1 || ++count > 6000) return null;
+      deepest = Math.max(deepest, gen);
+      var n = { id: id, gen: gen, branch: branch, kids: [], leaves: 1 };
+      if (gen < maxGen) {
+        parentSlots(people[id]).forEach(function (pid, k) {
+          if (!pid) return;
+          var b = gen === 0 ? k * 2 : gen === 1 ? branch + k : branch;
+          var c = node(pid, gen + 1, b, line.concat(id));
+          if (c) { c.child = n; n.kids.push(c); }
+        });
+        if (n.kids.length) n.leaves = n.kids.reduce(function (s, c) { return s + c.leaves; }, 0);
+      }
+      return n;
+    }
+    var top = node(DATA.root, 0, -1, []);
+    top.deepest = deepest;
+    // Angle follows how much is known: a line with more branches gets more
+    // room, so names stay readable even when some lines run very deep.
+    (function spread(n, a0, a1) {
+      n.a0 = a0; n.a1 = a1;
+      if (n.kids.length === 1) spread(n.kids[0], a0, a1);
+      if (n.kids.length === 2) {
+        var share = n.kids[0].leaves / n.leaves, floor = n.gen < 2 ? 0.28 : 0;
+        share = Math.max(floor, Math.min(1 - floor, share));
+        var mid = a0 + (a1 - a0) * share;
+        spread(n.kids[0], a0, mid);
+        spread(n.kids[1], mid, a1);
+      }
+    })(top, -SPREAD / 2, SPREAD / 2);
+    return top;
+  }
+  function maxGeneration() { return pedigree(99).deepest; }
+
+  function buildFan() {
+    var host = el("div", "m-canvas");
+    var s = svg("svg", { role: "group", "aria-label": "Fan chart of ancestors. Drag to move, scroll or pinch to zoom, arrow keys to move between people." }, "m-fan");
+    var g = svg("g");
+    s.appendChild(g);
+    host.appendChild(s);
+    var tip = el("div", "m-tip");
+    tip.hidden = true;
+    host.appendChild(tip);
+    ui.stage.appendChild(host);
+
+    fan = { host: host, svg: s, g: g, tip: tip, gens: 99, segs: {}, nodes: [], bounds: null };
+    fan.pz = panZoom(host, {
+      min: function () { return fitView().k * 0.6; },
+      max: 6,
+      bounds: function () { return fan.bounds; },
+      onChange: function (v) {
+        g.setAttribute("transform", "translate(" + v.x + " " + v.y + ") scale(" + v.k + ")");
+        s.classList.toggle("is-far", v.k < 0.3);
+        fan.tip.hidden = true;
+        showZoom(v.k);
+      }
+    });
+    drawFan();
+
+    host.addEventListener("pointermove", function (e) {
+      var seg = e.target.closest && e.target.closest(".m-seg");
+      if (!seg || e.pointerType === "touch" || host.classList.contains("is-dragging")) { tip.hidden = true; return; }
+      var r = host.getBoundingClientRect(), p = people[seg.getAttribute("data-id")];
+      tip.textContent = api.fullName(p);
+      tip.hidden = false;
+      tip.style.transform = "translate(" + (e.clientX - r.left) + "px," + (e.clientY - r.top - 16) + "px) translate(-50%,-100%)";
+    });
+    host.addEventListener("pointerleave", function () { tip.hidden = true; });
+    s.addEventListener("click", function (e) {
+      var seg = e.target.closest(".m-seg");
+      if (seg) openPerson(seg.getAttribute("data-id"));
+    });
+    s.addEventListener("keydown", fanKeys);
+  }
+
+  function drawFan() {
+    var top = pedigree(fan.gens), g = fan.g;
+    g.textContent = "";
+    fan.segs = {}; fan.nodes = []; fan.top = top;
+    var defs = svg("defs"), b = { x0: -ROOT_R, x1: ROOT_R, y0: -ROOT_R, y1: ROOT_R };
+    g.appendChild(defs);
+    (function draw(n) {
+      drawSegment(n, g, defs);
+      fan.nodes.push(n);
+      (fan.segs[n.id] || (fan.segs[n.id] = [])).push(n);
+      if (n.gen) for (var i = 0; i <= 8; i++) {
+        var q = polar(ringOuter(n.gen), n.a0 + (n.a1 - n.a0) * i / 8);
+        b.x0 = Math.min(b.x0, q[0]); b.x1 = Math.max(b.x1, q[0]);
+        b.y0 = Math.min(b.y0, q[1]); b.y1 = Math.max(b.y1, q[1]);
+      }
+      n.kids.forEach(draw);
+    })(top);
+    fan.bounds = b;
+    top.el.setAttribute("tabindex", "0");
+    highlight();
+  }
+
+  function drawSegment(n, g, defs) {
+    var p = people[n.id];
+    var seg = svg("g", {
+      "data-id": n.id, role: "button", tabindex: "-1",
+      "aria-label": api.fullName(p) + ", " + (p.relation || "") + ", " + api.lifespanText(p)
+    }, "m-seg" + (n.branch >= 0 ? " m-b" + n.branch : " is-root") + (p.uncertain === true ? " is-uncertain" : ""));
+    n.el = seg;
+    g.appendChild(seg);
+
+    if (n.gen === 0) {
+      seg.appendChild(svg("circle", { r: ROOT_R - 4 }, "m-disc"));
+      text(seg, initials(p), "m-t-initials", "translate(0 -4)", 40);
+      text(seg, shortName(p), "m-t-name", "translate(0 34)", fitFont(shortName(p), ROOT_R * 1.6, 15));
+      return;
+    }
+
+    var r0 = ringOuter(n.gen - 1), r1 = ringOuter(n.gen), mid = (n.a0 + n.a1) / 2;
+    var path = svg("path", { d: wedge(r0, r1, n.a0, n.a1) }, "m-wedge");
+    // Fade gently with distance so the near generations anchor the chart.
+    path.style.fillOpacity = Math.max(0.42, 1 - (n.gen - 1) * 0.06);
+    seg.appendChild(path);
+
+    var arc = (n.a1 - n.a0) * Math.PI / 180 * (r0 + r1) / 2;
+    if (n.gen <= 2) {
+      var first = (p.name && p.name.first) || shortName(p);
+      var size = fitFont(first, arc - 16, 25), r = (r0 + r1) / 2 - size * 0.3, id = "m-arc-" + fan.nodes.length;
+      var a = polar(r, n.a0), z = polar(r, n.a1);
+      defs.appendChild(svg("path", { id: id, d: "M" + a.join(" ") + "A" + r + " " + r + " 0 " + (n.a1 - n.a0 > 180 ? 1 : 0) + " 1 " + z.join(" ") }));
+      var t = svg("text", { "font-size": size }, "m-t-name"), tp = svg("textPath", { href: "#" + id, startOffset: "50%" });
+      tp.textContent = first;
+      t.appendChild(tp);
+      seg.appendChild(t);
+      return;
+    }
+    var c = polar((r0 + r1) / 2, mid), rot = mid < 0 ? mid + 90 : mid - 90, name = (api.crossedOcean(p) ? "⚓\uFE0E " : "") + shortName(p);
+    var place = "translate(" + c[0].toFixed(2) + " " + c[1].toFixed(2) + ") rotate(" + rot.toFixed(2) + ")";
+    var fs = Math.min(fitFont(name, r1 - r0 - 12, 15), arc * 0.62);
+    var two = arc > fs * 2.5;
+    text(seg, name, "m-t-name", place + (two ? " translate(0 " + (-fs * 0.42) + ")" : ""), fs);
+    if (two) text(seg, lifespan(p), "m-t-dates", place + " translate(0 " + (fs * 0.72) + ")", Math.min(9.5, fs * 0.72));
+  }
+  function text(parent, str, cls, transform, size) {
+    var t = svg("text", { transform: transform, "font-size": size.toFixed(2) }, cls);
+    t.textContent = str;
+    parent.appendChild(t);
+  }
+  function fitFont(str, width, max) { return Math.max(1, Math.min(max, width / (Math.max(1, str.length) * 0.5))); }
+
+  function fitView() {
+    var a = freeArea(), b = fan.bounds;
+    var k = Math.min((a.w - 48) / (b.x1 - b.x0), (a.h - 16) / (b.y1 - b.y0), 1.6);
+    k = Math.max(k, 0.02);
+    return { k: k, x: a.x + a.w / 2 - k * (b.x0 + b.x1) / 2, y: a.y + a.h / 2 - k * (b.y0 + b.y1) / 2 };
+  }
+  function highlight() {
+    if (!fan) return;
+    var id = panel && panel.type === "person" ? panel.id : null;
+    fan.nodes.forEach(function (n) { n.el.classList.toggle("is-active", n.id === id); });
+  }
+  function centerOnPerson(id) {
+    var n = fan.segs[id] && fan.segs[id][0];
+    if (!n && ancestors[id]) { setGenerations(99); n = fan.segs[id] && fan.segs[id][0]; }
+    if (!n) return;
+    var c = n.gen ? polar((ringOuter(n.gen - 1) + ringOuter(n.gen)) / 2, (n.a0 + n.a1) / 2) : [0, 0];
+    var a = freeArea(), k = Math.min(2, Math.max(fan.pz.get().k, n.gen > 2 ? 1.35 : 0.9));
+    fan.pz.to({ k: k, x: a.x + a.w / 2 - c[0] * k, y: a.y + a.h / 2 - c[1] * k });
+  }
+  function setGenerations(n) {
+    fan.gens = n;
+    if (ui.gens) ui.gens.value = String(n);
+    drawFan();
+  }
+  // Up = older generation, down = towards the root, left/right = same ring.
+  function fanKeys(e) {
+    var seg = e.target.closest(".m-seg");
+    if (!seg) return;
+    var cur = fan.nodes.filter(function (n) { return n.el === seg; })[0], next = null;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPerson(cur.id); return; }
+    if (e.key === "ArrowUp") next = cur.kids[0];
+    else if (e.key === "ArrowDown") next = cur.child;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      var ring = fan.nodes.filter(function (n) { return n.gen === cur.gen; });
+      next = ring[ring.indexOf(cur) + (e.key === "ArrowRight" ? 1 : -1)];
+    } else return;
+    e.preventDefault();
+    if (!next) return;
+    seg.setAttribute("tabindex", "-1");
+    next.el.setAttribute("tabindex", "0");
+    next.el.focus({ preventScroll: true });
+    var c = next.gen ? polar((ringOuter(next.gen - 1) + ringOuter(next.gen)) / 2, (next.a0 + next.a1) / 2) : [0, 0];
+    var a = freeArea(), k = Math.max(fan.pz.get().k, 0.8);
+    fan.pz.to({ k: k, x: a.x + a.w / 2 - c[0] * k, y: a.y + a.h / 2 - c[1] * k });
+  }
+
+  /* =================================================================
+     Timeline
+     ================================================================= */
+  var timelineMode = "stories";
+  function buildTimeline() {
+    var page = el("div", "m-page m-timeline");
+    var list = el("ol", "m-tl");
+    var lastYear = null;
+    function row(year, body) {
+      var li = el("li", "m-tl-row");
+      var label = year == null ? "Undated" : String(year);
+      li.appendChild(el("span", "m-tl-year", label === lastYear ? "" : label));
+      lastYear = label;
+      li.appendChild(body);
+      list.appendChild(li);
+    }
+    if (timelineMode === "stories") {
+      Object.keys(people).map(function (id) { return people[id]; })
+        .filter(function (p) { return p.story; })
+        .sort(function (a, b) { return (birthYear(a) || 9999) - (birthYear(b) || 9999); })
+        .forEach(function (p) {
+          var body = el("article", "m-tl-story");
+          var title = el("h2");
+          title.appendChild(btn("m-title", api.fullName(p), function () { openPerson(p.id); }));
+          body.appendChild(title);
+          body.appendChild(el("p", "m-tl-sub", [p.relation, lifespan(p)].filter(Boolean).join(" · ")));
+          body.appendChild(el("p", null, p.story));
+          row(birthYear(p), body);
+        });
+    } else {
+      events.forEach(function (e) {
+        var body = el("div", "m-tl-event");
+        var verb = { birth: " was born", death: " died", marriage: e.ids.length > 1 ? " married" : " was married" }[e.type];
+        var title = el("h2");
+        e.ids.forEach(function (i, n) {
+          if (n) title.appendChild(document.createTextNode(" and "));
+          title.appendChild(btn("m-title", shortName(people[i]), function () { openPerson(i); }));
+        });
+        title.appendChild(document.createTextNode(verb));
+        body.appendChild(title);
+        var meta = el("p", "m-tl-sub", eventDate(e) + (e.place ? " · " : ""));
+        if (e.place) meta.appendChild(placeLink(e.place));
+        body.appendChild(meta);
+        row(e.year, body);
+      });
+    }
+    if (!list.children.length) {
+      page.appendChild(el("p", "m-empty", timelineMode === "stories" ? "No stories have been written yet." : "No dated events yet."));
+    }
+    page.appendChild(list);
+    ui.stage.appendChild(page);
+  }
+  function placeLink(place) {
+    return btn("m-link", place, function () { openPlaceByName(place); }, "Show " + place + " on the map");
+  }
+
+  /* =================================================================
+     Places
+     ================================================================= */
+  var map = null, geoReady = null, places = null;
+
+  function loadScript(src) {
+    return new Promise(function (ok, fail) {
+      var s = document.createElement("script");
+      s.src = src;
+      s.onload = ok;
+      s.onerror = function () { s.remove(); fail(new Error("Could not load " + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  // The map data is large, so it is fetched only when Places is first opened.
+  function loadGeo() {
+    if (!geoReady) {
+      var v = root.getAttribute("data-version");
+      geoReady = Promise.all([loadScript("js/geo.js?v=" + v), loadScript("js/geo-lookup.js?v=" + v)])
+        .catch(function (e) { geoReady = null; throw e; });
+    }
+    return geoReady;
+  }
+
+  function resolvePlaces() {
+    if (places) return places;
+    var byKey = {}, missing = {};
+    events.forEach(function (e) {
+      if (!e.place) return;
+      // The dataset may pin a place exactly: places: { "Name": [lat, lon] }.
+      var fixed = DATA.places && DATA.places[e.place];
+      var hit = fixed ? { lat: fixed[0], lon: fixed[1], approx: false, level: "town" }
+        : window.FamilyGeoLookup.lookup(window.FAMILY_GEO, e.place);
+      if (!hit) { (missing[e.place] || (missing[e.place] = [])).push(e); return; }
+      var key = hit.lat.toFixed(2) + "," + hit.lon.toFixed(2);
+      var p = byKey[key] || (byKey[key] = { key: key, names: {}, events: [], approx: hit.approx, pt: mercator(hit.lat, hit.lon) });
+      p.names[e.place] = (p.names[e.place] || 0) + 1;
+      p.events.push(e);
+    });
+    places = {
+      list: Object.keys(byKey).map(function (k) {
+        var p = byKey[k];
+        p.name = Object.keys(p.names).sort(function (a, b) { return p.names[b] - p.names[a]; })[0];
+        return p;
+      }),
+      missing: missing
+    };
+    return places;
+  }
+  function mercator(lat, lon) {
+    var s = Math.sin(lat * Math.PI / 180), W = window.FAMILY_GEO.world;
+    return [(lon + 180) / 360 * W, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * W];
+  }
+
+  function buildPlaces() {
+    var host = el("div", "m-canvas m-map");
+    var note = el("p", "m-empty", "Loading the map…");
+    note.setAttribute("role", "status");
+    host.appendChild(note);
+    ui.stage.appendChild(host);
+    var wantedPlace = pendingPlace;
+    pendingPlace = null;
+    return loadGeo().then(function () {
+      if (!DATA || view !== "places" || !host.isConnected) return;
+      note.remove();
+      startMap(host);
+      if (wantedPlace) focusPlace(wantedPlace);
+    }).catch(function (e) {
+      if (host.isConnected) note.textContent = "The map could not be loaded. Check your connection and open Places again.";
+      if (window.console) window.console.error(e);
+    });
+  }
+
+  function startMap(host) {
+    var canvas = el("canvas");
+    canvas.setAttribute("aria-hidden", "true");
+    var layer = el("div", "m-markers");
+    host.appendChild(canvas);
+    host.appendChild(layer);
+    host.appendChild(el("p", "m-credit", "Natural Earth · GeoNames"));
+    var m = window.FAMILY_GEO.map;
+    map = { host: host, canvas: canvas, ctx: canvas.getContext("2d"), layer: layer, century: "", frame: 0, paths: {} };
+    Object.keys(m).forEach(function (k) { map.paths[k] = new Path2D(m[k]); });
+    resolvePlaces();
+
+    map.pz = panZoom(host, {
+      min: function () { return Math.max(host.clientWidth, 320) / 72000; },
+      max: 6,
+      bounds: function () { return { x0: 0, x1: 72000, y0: 8000, y1: 60000 }; },
+      onChange: function () {
+        if (map && !map.frame) map.frame = window.requestAnimationFrame(paintMap);
+      }
+    });
+    fillCenturies();
+    var missing = Object.keys(places.missing).length;
+    ui.missing.hidden = !missing;
+    ui.missing.textContent = missing + " not on map";
+    map.pz.set(mapFit());
+  }
+  function visiblePlaces() {
+    return places.list.map(function (p) {
+      var ev = map.century ? p.events.filter(function (e) { return e.year != null && Math.floor(e.year / 100) === +map.century; }) : p.events;
+      return { place: p, events: ev };
+    }).filter(function (x) { return x.events.length; });
+  }
+  function mapFit(list) {
+    list = list || visiblePlaces().map(function (v) { return v.place; });
+    var a = freeArea(), b = [Infinity, Infinity, -Infinity, -Infinity];
+    if (!list.length) list = [{ pt: mercator(41, -74) }];
+    list.forEach(function (p) {
+      b[0] = Math.min(b[0], p.pt[0]); b[1] = Math.min(b[1], p.pt[1]);
+      b[2] = Math.max(b[2], p.pt[0]); b[3] = Math.max(b[3], p.pt[1]);
+    });
+    var k = Math.min((a.w - 140) / Math.max(150, b[2] - b[0]), (a.h - 100) / Math.max(150, b[3] - b[1]));
+    k = Math.max(k, Math.max(ui.stage.clientWidth, 320) / 72000);
+    return { k: k, x: a.x + a.w / 2 - k * (b[0] + b[2]) / 2, y: a.y + a.h / 2 - k * (b[1] + b[3]) / 2 };
+  }
+
+  function paintMap() {
+    if (!map) return;
+    map.frame = 0;
+    var v = map.pz.get(), c = map.canvas, ctx = map.ctx, css = window.getComputedStyle(root);
+    var dpr = Math.min(2, window.devicePixelRatio || 1), w = map.host.clientWidth, h = map.host.clientHeight;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    }
+    function color(n) { return css.getPropertyValue(n).trim(); }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = color("--m-water");
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * v.x, dpr * v.y);
+    ctx.lineJoin = "round";
+    ctx.fillStyle = color("--m-land");
+    ctx.fill(map.paths.land, "evenodd");
+    ctx.strokeStyle = color("--m-water");
+    ctx.lineWidth = 1.1 / v.k;
+    if (v.k > 0.04) ctx.stroke(map.paths.rivers);
+    ctx.fillStyle = color("--m-water");
+    ctx.fill(map.paths.lakes, "evenodd");
+    ctx.strokeStyle = color("--m-border");
+    ctx.lineWidth = 0.8 / v.k;
+    ctx.stroke(map.paths.states);
+    ctx.lineWidth = 1.3 / v.k;
+    ctx.stroke(map.paths.countries);
+    placeMarkers(v, w, h);
+    showZoom(v.k / mapFit().k);
+  }
+
+  // Merge markers that would overlap at this zoom; busiest place names the group.
+  function placeMarkers(v, w, h) {
+    var groups = [];
+    visiblePlaces().sort(function (a, b) { return b.events.length - a.events.length; }).forEach(function (x) {
+      var sx = x.place.pt[0] * v.k + v.x, sy = x.place.pt[1] * v.k + v.y;
+      var near = groups.filter(function (g) { return Math.hypot(g.x - sx, g.y - sy) < 34; })[0];
+      if (near) { near.items.push(x); near.count += x.events.length; }
+      else groups.push({ x: sx, y: sy, items: [x], count: x.events.length });
+    });
+    var focused = document.activeElement && document.activeElement.getAttribute("data-key");
+    map.layer.textContent = "";
+    var labels = [];
+    groups.forEach(function (g) {
+      if (g.x < -40 || g.y < -40 || g.x > w + 40 || g.y > h + 40) return;
+      var p = g.items[0].place, active = panel && panel.type === "place" && g.items.some(function (x) { return x.place.key === panel.id; });
+      var b = btn("m-marker" + (active ? " is-active" : "") + (p.approx && g.items.length === 1 ? " is-approx" : ""), null, function () { openGroup(g); },
+        p.name + (g.items.length > 1 ? " and " + plural(g.items.length - 1, "nearby place") : "") + ", " + plural(g.count, "event"));
+      b.setAttribute("data-key", p.key);
+      b.style.transform = "translate(" + g.x + "px," + g.y + "px)";
+      var size = Math.round(Math.min(38, 17 + Math.sqrt(g.count) * 2.6));
+      var dot = el("span", "m-dot", g.count > 1 ? String(g.count) : "");
+      dot.style.width = dot.style.height = (g.count > 1 ? size : 10) + "px";
+      b.appendChild(dot);
+      // Skip labels that would collide with one already shown.
+      var name = p.name.split(",")[0], half = name.length * 3.1 + 4, ly = g.y + size / 2 + 10;
+      var clash = groups.some(function (o) { return o !== g && Math.abs(o.x - g.x) < half + 14 && Math.abs(o.y - ly) < 20; }) || labels.some(function (l) { return Math.abs(l.x - g.x) < l.half + half && Math.abs(l.y - ly) < 13; });
+      if (!clash) {
+        labels.push({ x: g.x, y: ly, half: half });
+        b.appendChild(el("span", "m-marker-label", name));
+      }
+      map.layer.appendChild(b);
+      if (focused === p.key) b.focus({ preventScroll: true });
+    });
+  }
+  function openGroup(g) {
+    if (g.items.length > 1 && map.pz.get().k < 5) {
+      var before = map.pz.get().k, to = mapFit(g.items.map(function (x) { return x.place; }));
+      to.k = Math.min(6, to.k);
+      if (to.k > before * 1.15) { closePanel(); map.pz.to(mapFit(g.items.map(function (x) { return x.place; }))); return; }
+    }
+    openPanel("place", g.items[0].place.key);
+  }
+  var pendingPlace = null;
+  function openPlaceByName(name) {
+    if (view === "places" && map) focusPlace(name);
+    else { pendingPlace = name; setView("places"); }
+  }
+  function focusPlace(name) {
+    var p = places.list.filter(function (x) { return x.names[name]; })[0];
+    if (!p) { openPanel("missing", "missing"); return; }
+    if (map.century) { map.century = ""; ui.century.value = ""; }
+    openPanel("place", p.key);
+    var a = freeArea(), k = Math.max(map.pz.get().k, 0.6);
+    map.pz.to({ k: k, x: a.x + a.w / 2 - p.pt[0] * k, y: a.y + a.h / 2 - p.pt[1] * k });
+  }
+  function fillCenturies() {
+    var seen = {};
+    events.forEach(function (e) { if (e.year != null && e.place) seen[Math.floor(e.year / 100)] = 1; });
+    ui.century.textContent = "";
+    [["", "All years"]].concat(Object.keys(seen).sort().map(function (c) { return [c, c + "00s"]; })).forEach(function (o) {
+      var opt = el("option", null, o[1]);
+      opt.value = o[0];
+      ui.century.appendChild(opt);
+    });
+  }
+
+  /* =================================================================
+     Summary — a readable document assembled from the recorded facts
+     ================================================================= */
+  function buildSummary() {
+    var page = el("div", "m-page m-summary");
+    var doc = el("article", "m-doc");
+    var rail = el("nav", "m-rail");
+    rail.setAttribute("aria-label", "Chapters");
+    var title = (DATA.meta && DATA.meta.title) || "The Family";
+    doc.appendChild(el("h1", null, title));
+    if (DATA.meta && DATA.meta.subtitle) doc.appendChild(el("p", "m-doc-sub", DATA.meta.subtitle));
+
+    var direct = Object.keys(ancestors), years = events.map(function (e) { return e.year; }).filter(function (y) { return y != null; });
+    var gens = maxGeneration(), intro = "This archive holds " + plural(Object.keys(people).length, "person", "people") + " across " +
+      plural(gens + 1, "generation") + ", " + (direct.length - 1).toLocaleString() + " of them direct ancestors of " + shortName(people[DATA.root]) + ".";
+    if (years.length) intro += " The earliest recorded date is " + Math.min.apply(null, years) + ".";
+    doc.appendChild(el("p", "m-lede", intro));
+
+    var used = {}, n = 0;
+    function chapter(heading, ids) {
+      ids = ids.filter(function (id) { return !used[id]; });
+      if (!ids.length) return;
+      ids.forEach(function (id) { used[id] = 1; });
+      n++;
+      ids.sort(function (a, b) { return (birthYear(people[a]) || 0) - (birthYear(people[b]) || 0) || (people[b].generation || 0) - (people[a].generation || 0); });
+      var ys = ids.map(function (id) { return birthYear(people[id]); }).filter(Boolean);
+      var sec = el("section", "m-chapter");
+      sec.id = "m-chapter-" + n;
+      sec.appendChild(el("p", "m-kicker", "Chapter " + n + (ys.length ? " · from " + Math.min.apply(null, ys) : "")));
+      sec.appendChild(el("h2", null, heading));
+      var brief = [];
+      ids.forEach(function (id) {
+        var p = people[id];
+        if (!p.story) { brief.push(p); return; }
+        var h = el("h3");
+        h.appendChild(btn("m-name", api.fullName(p), function () { openPerson(id); }));
+        sec.appendChild(h);
+        sec.appendChild(el("p", "m-doc-meta", [p.relation, lifespan(p)].filter(Boolean).join(" · ")));
+        var facts = factSentence(p);
+        if (facts) sec.appendChild(el("p", null, facts));
+        sec.appendChild(el("p", null, p.story));
+      });
+      if (brief.length) {
+        if (brief.length < ids.length) sec.appendChild(el("h3", "m-also", "Also in this line"));
+        var ul = el("ul", "m-brief");
+        brief.forEach(function (p) {
+          var li = el("li");
+          li.appendChild(btn("m-name", api.fullName(p), function () { openPerson(p.id); }));
+          li.appendChild(document.createTextNode(", " + [p.relation, lifespan(p)].filter(Boolean).join(", ")));
+          ul.appendChild(li);
+        });
+        sec.appendChild(ul);
+      }
+      doc.appendChild(sec);
+      var tick = btn("m-tick", null, function () {
+        sec.scrollIntoView({ behavior: api.prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+      }, heading);
+      tick.appendChild(el("span", null, heading));
+      rail.appendChild(tick);
+    }
+
+    var rootP = people[DATA.root], parents = parentSlots(rootP).filter(Boolean), near = [DATA.root].concat(parents);
+    parents.forEach(function (pid) {
+      var grand = parentSlots(people[pid]).filter(Boolean);
+      grand.forEach(function (gid) {
+        var line = Object.keys(ancestors).filter(function (id) {
+          return near.indexOf(id) === -1 && branchOf[id] === branchOf[gid];
+        });
+        chapter("The " + (birthSurname(people[gid]) || shortName(people[gid])) + " line", line);
+      });
+    });
+    chapter("Closer to home", near.slice());
+    chapter("Brothers, sisters and cousins", Object.keys(people).filter(function (id) { return !ancestors[id]; }));
+
+    if (DATA.meta && DATA.meta.disclaimer) doc.appendChild(el("p", "m-doc-foot", DATA.meta.disclaimer));
+    page.appendChild(doc);
+    page.appendChild(rail);
+    ui.stage.appendChild(page);
+
+    function track() {
+      var secs = doc.querySelectorAll(".m-chapter"), cur = 0;
+      Array.prototype.forEach.call(secs, function (s, i) { if (s.getBoundingClientRect().top < 200) cur = i; });
+      Array.prototype.forEach.call(rail.children, function (t, i) { t.classList.toggle("is-current", i === cur); });
+    }
+    page.addEventListener("scroll", track, { passive: true });
+    track();
+  }
+  function when(evt) {
+    var d = api.precisionDate(evt);
+    if (!d || d === "Unknown") return "";
+    if (evt.precision === "circa") return " around " + d.replace(/^c\. /, "");
+    if (evt.precision === "before" || evt.precision === "after") return " " + d;
+    return (/^\d{1,2} /.test(d) ? " on " : " in ") + d;
+  }
+  function factSentence(p) {
+    var bits = [], first = (p.name && p.name.first) || "They";
+    function clause(verb, e) {
+      if (!e) return;
+      var t = when(e), pl = !e.place ? "" : /^(at|on|in|near|off|aboard|en route|probably|possibly)\b/i.test(e.place) ? " " + e.place : " in " + e.place;
+      if (t || pl) bits.push(verb + t + pl);
+    }
+    clause("was born", p.birth);
+    (p.spouses || []).forEach(function (sp) {
+      if (exists(sp.personId)) clause("married " + shortName(people[sp.personId]), sp.marriage || {});
+    });
+    clause("died", p.death);
+    if (!bits.length) return "";
+    var end = bits.pop();
+    return first + " " + (bits.length ? bits.join(", ") + (bits.length > 1 ? "," : "") + " and " : "") + end + ".";
+  }
+
+  /* =================================================================
+     Side panel
+     ================================================================= */
+  var panelReturn = null, personTab = "story";
+
+  function openPerson(id) {
+    if (!exists(id)) return;
+    if (!panel || panel.id !== id) personTab = "story";
+    openPanel("person", id);
+  }
+  function openPanel(type, id) {
+    if (!panel) panelReturn = document.activeElement;
+    panel = { type: type, id: id };
+    ui.panel.textContent = "";
+    ui.panel.appendChild(btnIcon("close", "Close panel", closePanel, "m-round m-panel-close"));
+    var body = el("div", "m-panel-body");
+    ui.panel.appendChild(body);
+    if (type === "person") personPanel(body, people[id]);
+    else placePanel(body, type === "place" ? places.list.filter(function (p) { return p.key === id; })[0] : null);
+    ui.panel.hidden = false;
+    root.classList.add("has-panel");
+    ui.panel.querySelector(".m-panel-close").focus({ preventScroll: true });
+    highlight();
+    if (map && view === "places") paintMap();
+  }
+  function closePanel() {
+    if (!panel) return;
+    panel = null;
+    ui.panel.hidden = true;
+    ui.panel.textContent = "";
+    root.classList.remove("has-panel");
+    highlight();
+    if (map && view === "places") paintMap();
+    if (panelReturn && panelReturn.isConnected && panelReturn.focus) panelReturn.focus({ preventScroll: true });
+    panelReturn = null;
+  }
+  function btnIcon(name, label, fn, cls) {
+    var b = btn(cls || "m-round", null, fn, label);
+    b.title = label;
+    b.appendChild(icon(name));
+    return b;
+  }
+
+  function personPanel(body, p) {
+    var head = el("header", "m-person-head");
+    head.appendChild(avatar(p, "is-large"));
+    var t = el("div");
+    t.appendChild(el("h2", null, api.fullName(p)));
+    var n = p.name || {}, aka = [n.maidenName && "née " + n.maidenName, n.nickname && "known as “" + n.nickname + "”"].filter(Boolean).join(", ");
+    if (aka) t.appendChild(el("p", "m-muted", aka));
+    t.appendChild(el("p", "m-muted", [p.relation, lifespan(p)].filter(Boolean).join(" · ")));
+    if (api.crossedOcean(p)) t.appendChild(el("p", "m-voyage", "⚓\uFE0E Crossed the ocean"));
+    head.appendChild(t);
+    body.appendChild(head);
+
+    if (ancestors[p.id]) {
+      var show = btn("m-primary", null, function () {
+        if (view !== "tree") setView("tree", true);
+        centerOnPerson(p.id);
+      });
+      show.appendChild(icon("tree"));
+      show.appendChild(document.createTextNode("Show in tree"));
+      body.appendChild(show);
+    }
+
+    var tabs = [["story", "Story"], ["family", "Family"], ["sources", "Sources"], ["notes", "Notes"]];
+    var bar = el("div", "m-seg-bar"), content = el("div", "m-tab");
+    bar.setAttribute("role", "tablist");
+    content.setAttribute("role", "tabpanel");
+    function select(key, focus) {
+      personTab = key;
+      Array.prototype.forEach.call(bar.children, function (b) {
+        var on = b.getAttribute("data-tab") === key;
+        b.setAttribute("aria-selected", on ? "true" : "false");
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+        if (on) content.setAttribute("aria-label", b.textContent);
+      });
+      content.textContent = "";
+      ({ story: storyTab, family: familyTab, sources: sourcesTab, notes: notesTab })[key](content, p, select);
+    }
+    tabs.forEach(function (d) {
+      var b = btn(null, d[1], function () { select(d[0]); });
+      b.setAttribute("role", "tab");
+      b.setAttribute("data-tab", d[0]);
+      bar.appendChild(b);
+    });
+    bar.addEventListener("keydown", function (e) {
+      var i = tabs.map(function (d) { return d[0]; }).indexOf(personTab), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (step) { e.preventDefault(); select(tabs[(i + step + tabs.length) % tabs.length][0], true); }
+    });
+    body.appendChild(bar);
+    body.appendChild(content);
+    select(personTab);
+  }
+
+  function storyTab(c, p, select) {
+    var paths = ancestors[p.id] && p.id !== DATA.root ? descentPaths(p.id) : [];
+    if (paths.length) {
+      var b = btn("m-path-link", null, function () { select("family", true); });
+      b.appendChild(icon("path"));
+      var rf = (people[DATA.root].name || {}).first || "the root person";
+      b.appendChild(el("span", null, plural(paths.length, "family path") + " to " + rf));
+      b.appendChild(icon("right"));
+      c.appendChild(b);
+    }
+    c.appendChild(el("p", p.story ? "m-story" : "m-muted", p.story || "No story has been written for this person yet."));
+    if (p.occupation) {
+      c.appendChild(el("h3", null, "Occupation"));
+      c.appendChild(el("p", null, p.occupation));
+    }
+
+    var mine = events.filter(function (e) { return e.ids.indexOf(p.id) !== -1; }).map(function (e) {
+      return { year: e.year, date: e.evt.date, when: eventDate(e), what: eventLabel(e, p.id), place: e.place, last: e.type === "death" };
+    });
+    (kids[p.id] || []).forEach(function (k) {
+      var b = people[k].birth;
+      if (b && yearNum(b)) mine.push({ year: yearNum(b), date: b.date, when: api.precisionDate(b), what: "Birth of " + shortName(people[k]), place: b.place });
+    });
+    if (!mine.length) return;
+    mine.sort(function (a, b) {
+      return (a.year == null) - (b.year == null) || a.year - b.year || (a.last ? 1 : 0) - (b.last ? 1 : 0) || String(a.date).localeCompare(String(b.date));
+    });
+    c.appendChild(el("h3", null, "Life events"));
+    var ol = el("ol", "m-life");
+    mine.forEach(function (e) {
+      var li = el("li");
+      li.appendChild(el("span", "m-muted", e.when));
+      li.appendChild(el("strong", null, e.what));
+      if (e.place) li.appendChild(placeLink(e.place));
+      ol.appendChild(li);
+    });
+    c.appendChild(ol);
+  }
+
+  function personRow(id) {
+    var p = people[id], b = btn("m-row", null, function () { openPerson(id); });
+    b.appendChild(avatar(p));
+    var t = el("span", "m-row-text");
+    t.appendChild(el("strong", null, api.fullName(p)));
+    t.appendChild(el("span", "m-muted", [p.relation, lifespan(p)].filter(Boolean).join(" · ")));
+    b.appendChild(t);
+    b.appendChild(icon("right"));
+    return b;
+  }
+  function familyTab(c, p) {
+    var sib = {};
+    (p.parents || []).forEach(function (pid) { (kids[pid] || []).forEach(function (k) { if (k !== p.id) sib[k] = 1; }); });
+    var spouses = (p.spouses || []).map(function (s) { return s.personId; }).filter(exists);
+    var any = false;
+    [["Parents", (p.parents || []).filter(exists)], [spouses.length > 1 ? "Spouses" : "Spouse", spouses],
+      ["Children", kids[p.id] || []], ["Siblings", Object.keys(sib)]].forEach(function (g) {
+      if (!g[1].length) return;
+      any = true;
+      c.appendChild(el("h3", null, g[0]));
+      g[1].forEach(function (id) { c.appendChild(personRow(id)); });
+    });
+    if (!any) c.appendChild(el("p", "m-muted", "No relatives recorded."));
+    var heritage = api.buildHeritageSection(p);
+    if (heritage) c.appendChild(heritage);
+    if (!ancestors[p.id] || p.id === DATA.root) return;
+    var paths = descentPaths(p.id);
+    paths.forEach(function (path, i) {
+      c.appendChild(el("h3", null, paths.length > 1 ? "Line of descent " + (i + 1) : "Line of descent"));
+      var ol = el("ol", "m-descent");
+      path.forEach(function (id) {
+        var li = el("li");
+        if (id === p.id) li.appendChild(el("strong", null, shortName(people[id])));
+        else li.appendChild(btn("m-link", shortName(people[id]), function () { openPerson(id); }));
+        li.appendChild(el("span", "m-muted", lifespan(people[id])));
+        ol.appendChild(li);
+      });
+      c.appendChild(ol);
+    });
+  }
+  function sourcesTab(c, p) {
+    var ids = {};
+    function add(o) { ((o && o.sourceIds) || []).forEach(function (s) { ids[s] = 1; }); }
+    add(p); add(p.birth); add(p.death);
+    (p.spouses || []).forEach(function (s) { add(s.marriage); });
+    var list = Object.keys(ids).filter(function (s) { return sources[s]; });
+    if (!list.length) { c.appendChild(el("p", "m-muted", "No sources recorded for this person.")); return; }
+    var ul = el("ul", "m-sources");
+    list.forEach(function (id) {
+      var s = sources[id], li = el("li"), web = /^https?:\/\//i.test(s.url || "");
+      var a = el(web ? "a" : "strong", null, s.label || id);
+      if (web) { a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+      li.appendChild(a);
+      if (s.detail) li.appendChild(el("p", "m-muted", s.detail));
+      ul.appendChild(li);
+    });
+    c.appendChild(ul);
+  }
+  function notesTab(c, p) {
+    var u = p.uncertainties || [];
+    if (p.uncertain === true) c.appendChild(el("p", null, "This person is a placeholder: their identity is not yet confirmed."));
+    if (!u.length) {
+      if (p.uncertain !== true) c.appendChild(el("p", "m-muted", "No open research questions recorded."));
+      return;
+    }
+    c.appendChild(el("h3", null, "Open research questions"));
+    var ul = el("ul", "m-notes");
+    u.forEach(function (x) { ul.appendChild(el("li", null, x)); });
+    c.appendChild(ul);
+  }
+
+  function placePanel(body, place) {
+    var groups = place ? [{ name: place.name, events: place.events }]
+      : Object.keys(places.missing).sort().map(function (k) { return { name: k, events: places.missing[k] }; });
+    var head = el("header", "m-place-head");
+    if (place) {
+      head.appendChild(el("h2", null, place.name.split(",")[0]));
+      var all = place.events, ys = all.map(function (e) { return e.year; }).filter(function (y) { return y != null; }), ids = {};
+      all.forEach(function (e) { e.ids.forEach(function (i) { ids[i] = 1; }); });
+      var region = place.name.split(",").slice(1).join(",").trim();
+      var span = ys.length ? (ys[0] === ys[ys.length - 1] ? String(ys[0]) : ys[0] + " – " + ys[ys.length - 1]) : "";
+      head.appendChild(el("p", null, [region, span].filter(Boolean).join(" · ")));
+      head.appendChild(el("p", "m-muted", plural(Object.keys(ids).length, "person", "people") + " · " + plural(all.length, "event") + (place.approx ? " · Location approximate" : "")));
+      var others = Object.keys(place.names).filter(function (nm) { return nm !== place.name; });
+      if (others.length) head.appendChild(el("p", "m-muted", "Also recorded as " + others.join("; ")));
+    } else {
+      head.appendChild(el("h2", null, "Not on the map"));
+      head.appendChild(el("p", "m-muted", "These places could not be matched to a location with confidence."));
+    }
+    body.appendChild(head);
+    var filter = el("input", "m-filter");
+    filter.type = "search";
+    filter.placeholder = "Filter by name, year or event";
+    filter.setAttribute("aria-label", filter.placeholder);
+    body.appendChild(filter);
+    var list = el("div");
+    body.appendChild(list);
+    function render() {
+      var q = filter.value.trim().toLowerCase();
+      list.textContent = "";
+      groups.forEach(function (g) {
+        var by = {}, order = [];
+        g.events.forEach(function (e) {
+          e.ids.forEach(function (id) {
+            var hay = [api.fullName(people[id]), eventLabel(e, id), eventDate(e), g.name].join(" ").toLowerCase();
+            if (q && hay.indexOf(q) === -1) return;
+            if (!by[id]) { by[id] = []; order.push(id); }
+            by[id].push(e);
+          });
+        });
+        if (!order.length) return;
+        if (!place) list.appendChild(el("h3", null, g.name));
+        order.forEach(function (id) {
+          var card = el("div", "m-place-person");
+          card.appendChild(personRow(id));
+          by[id].forEach(function (e) { card.appendChild(el("p", "m-place-event", eventDate(e) + " · " + eventLabel(e, id))); });
+          list.appendChild(card);
+        });
+      });
+      if (!list.children.length) list.appendChild(el("p", "m-muted", "Nothing matches."));
+    }
+    filter.addEventListener("input", render);
+    render();
+  }
+
+  /* =================================================================
+     Search palette
+     ================================================================= */
+  function buildSearch() {
+    var d = el("dialog", "m-search");
+    d.setAttribute("aria-label", "Search the family");
+    var input = el("input");
+    input.type = "text";
+    input.placeholder = "Search people…";
+    input.autocomplete = "off";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-label", "Search people");
+    input.setAttribute("aria-controls", "m-search-list");
+    input.setAttribute("aria-expanded", "true");
+    var list = el("ul");
+    list.id = "m-search-list";
+    list.setAttribute("role", "listbox");
+    d.appendChild(input);
+    d.appendChild(list);
+    root.appendChild(d);
+    var hits = [], active = 0;
+
+    function choose(i) {
+      if (!hits[i]) return;
+      var id = hits[i];
+      d.close();
+      openPerson(id);
+      if (view === "tree" && ancestors[id]) centerOnPerson(id);
+    }
+    function mark() {
+      Array.prototype.forEach.call(list.querySelectorAll("[role=option]"), function (li, i) {
+        li.setAttribute("aria-selected", i === active ? "true" : "false");
+        if (i === active) { li.scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", li.id); }
+      });
+    }
+    function run() {
+      var words = fold(input.value).split(/\s+/).filter(Boolean);
+      hits = Object.keys(people).filter(function (id) {
+        var t = fold(api.searchTerms(people[id]) + " " + (people[id].relation || ""));
+        return words.every(function (w) { return t.indexOf(w) !== -1; });
+      }).sort(function (a, b) { return (people[a].generation || 0) - (people[b].generation || 0); });
+      active = 0;
+      list.textContent = "";
+      input.removeAttribute("aria-activedescendant");
+      if (!hits.length) { list.appendChild(el("li", "m-muted m-none", "No matches")); return; }
+      hits.forEach(function (id, i) {
+        var li = el("li"), p = people[id];
+        li.id = "m-hit-" + i;
+        li.setAttribute("role", "option");
+        li.appendChild(avatar(p));
+        var t = el("span", "m-row-text");
+        t.appendChild(el("strong", null, api.fullName(p)));
+        t.appendChild(el("span", "m-muted", [p.relation, lifespan(p)].filter(Boolean).join(" · ")));
+        li.appendChild(t);
+        li.addEventListener("click", function () { choose(i); });
+        list.appendChild(li);
+      });
+      mark();
+    }
+    input.addEventListener("input", run);
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (hits.length) { active = (active + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; mark(); }
+      } else if (e.key === "Enter") { e.preventDefault(); choose(active); }
+    });
+    d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
+    ui.openSearch = function () {
+      if (d.open) return;
+      input.value = "";
+      run();
+      d.showModal();
+      input.focus();
+    };
+  }
+  function fold(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); }
+
+  /* =================================================================
+     Shell
+     ================================================================= */
+  var VIEWS = [["tree", "Tree"], ["timeline", "Timeline"], ["places", "Places"], ["summary", "Summary"]];
+
+  function selectPill(iconName, label, onChange) {
+    var wrap = el("label", "m-pill m-select");
+    wrap.appendChild(icon(iconName));
+    var s = el("select");
+    s.setAttribute("aria-label", label);
+    s.addEventListener("change", function () { onChange(s.value); });
+    wrap.appendChild(s);
+    wrap.appendChild(icon("chevron"));
+    return { wrap: wrap, select: s };
+  }
+
+  function buildShell() {
+    root.textContent = "";
+    ui = {};
+    ui.stage = el("main", "m-stage");
+    root.appendChild(ui.stage);
+
+    // Top left: name + menu
+    var brand = el("div", "m-brand");
+    var bb = btn("m-pill m-brand-btn", null, function () { toggleMenu(); });
+    bb.appendChild(el("span", null, "Family Tree"));
+    bb.appendChild(icon("chevron"));
+    bb.setAttribute("aria-expanded", "false");
+    bb.setAttribute("aria-controls", "m-menu");
+    var menu = el("div", "m-menu");
+    menu.id = "m-menu";
+    menu.hidden = true;
+    menu.appendChild(el("p", "m-muted", (DATA.meta && DATA.meta.title) || ""));
+    [["Classic version", api.showClassic], ["Origins", api.openOrigins], ["Light / dark", function () { api.toggleTheme(); if (map && view === "places") paintMap(); }], ["Lock archive", api.lock]]
+      .forEach(function (m) { menu.appendChild(btn(null, m[0], function () { toggleMenu(false); m[1](); })); });
+    brand.appendChild(bb);
+    brand.appendChild(menu);
+    root.appendChild(brand);
+    function toggleMenu(open) {
+      open = open == null ? menu.hidden : open;
+      menu.hidden = !open;
+      bb.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    ui.closeMenu = function () { if (menu.hidden) return false; toggleMenu(false); bb.focus(); return true; };
+    listen(document, "pointerdown", function (e) { if (!brand.contains(e.target)) toggleMenu(false); });
+
+    // Top middle: timeline mode
+    ui.modes = el("div", "m-pill m-modes");
+    ui.modes.setAttribute("role", "group");
+    ui.modes.setAttribute("aria-label", "Timeline contents");
+    [["stories", "Stories"], ["events", "All events"]].forEach(function (d) {
+      var b = btn(null, d[1], function () { timelineMode = d[0]; setView("timeline"); });
+      b.setAttribute("data-mode", d[0]);
+      ui.modes.appendChild(b);
+    });
+    root.appendChild(ui.modes);
+
+    // Top right: switch design + search
+    var tr = el("div", "m-top-right");
+    var classic = btn("m-pill", null, api.showClassic, "Switch to the classic version");
+    classic.id = "m-classic";
+    classic.appendChild(icon("swap"));
+    classic.appendChild(el("span", null, "Classic"));
+    tr.appendChild(classic);
+    var sb = btn("m-pill", null, function () { ui.openSearch(); }, "Search");
+    sb.appendChild(icon("search"));
+    sb.appendChild(el("span", null, "Search"));
+    sb.appendChild(el("kbd", null, /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"));
+    tr.appendChild(sb);
+    root.appendChild(tr);
+
+    // Bottom left: views
+    var nav = el("nav", "m-pill m-nav");
+    nav.setAttribute("aria-label", "Views");
+    VIEWS.forEach(function (d) {
+      var b = btn(null, d[1], function () { setView(d[0]); });
+      b.setAttribute("data-view", d[0]);
+      nav.appendChild(b);
+    });
+    ui.nav = nav;
+    root.appendChild(nav);
+
+    // Bottom right: controls for the current view
+    var tools = el("div", "m-tools");
+    var gen = selectPill("layers", "Generations shown", function (v) { setGenerations(+v); fan.pz.to(fitView()); });
+    ui.gens = gen.select;
+    var deepest = maxGeneration();
+    [["99", plural(deepest + 1, "generation")]].concat([3, 4, 5, 6, 8, 10, 12, 15].filter(function (g) { return g < deepest + 1; })
+      .map(function (g) { return [String(g - 1), g + " generations"]; })).forEach(function (o) {
+      var opt = el("option", null, o[1]);
+      opt.value = o[0];
+      ui.gens.appendChild(opt);
+    });
+    gen.wrap.setAttribute("data-for", "tree");
+    tools.appendChild(gen.wrap);
+    ui.missing = btn("m-pill", "", function () { openPanel("missing", "missing"); });
+    ui.missing.hidden = true;
+    ui.missing.setAttribute("data-for", "places");
+    tools.appendChild(ui.missing);
+    var cen = selectPill("calendar", "Years shown", function (v) { if (map) { map.century = v; closePanel(); map.pz.to(mapFit()); } });
+    ui.century = cen.select;
+    cen.wrap.setAttribute("data-for", "places");
+    tools.appendChild(cen.wrap);
+    var zoom = el("div", "m-pill m-zoom");
+    zoom.setAttribute("data-for", "tree places");
+    zoom.appendChild(btn(null, "−", function () { zoomBy(1 / 1.6); }, "Zoom out"));
+    ui.zoom = el("span", null, "100%");
+    zoom.appendChild(ui.zoom);
+    zoom.appendChild(btn(null, "+", function () { zoomBy(1.6); }, "Zoom in"));
+    tools.appendChild(zoom);
+    var fit = btnIcon("fit", "Fit everything on screen", function () {
+      if (view === "tree") fan.pz.to(fitView());
+      else if (map) map.pz.to(mapFit());
+    }, "m-pill m-fit");
+    fit.setAttribute("data-for", "tree places");
+    tools.appendChild(fit);
+    var print = btn("m-pill", null, function () { window.print(); });
+    print.appendChild(icon("print"));
+    print.appendChild(el("span", null, "Print or save PDF"));
+    print.setAttribute("data-for", "summary");
+    tools.appendChild(print);
+    ui.tools = tools;
+    root.appendChild(tools);
+
+    ui.panel = el("aside", "m-panel");
+    ui.panel.setAttribute("aria-label", "Details");
+    ui.panel.hidden = true;
+    root.appendChild(ui.panel);
+    buildSearch();
+
+    listen(document, "keydown", function (e) {
+      if (!active) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); ui.openSearch(); }
+      else if (e.key === "Escape" && !document.querySelector("dialog[open]")) { if (!ui.closeMenu()) closePanel(); }
+    });
+    var resizeTimer = null;
+    listen(window, "resize", function () {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(function () {
+        if (!active || !DATA) return;
+        if (view === "tree" && fan) fan.pz.set(fitView());
+        if (view === "places" && map) paintMap();
+      }, 120);
+    });
+  }
+  function zoomBy(f) {
+    if (view === "tree") fan.pz.by(f);
+    else if (map) map.pz.by(f);
+  }
+  function showZoom(k) { if (ui.zoom) ui.zoom.textContent = Math.round(k * 100) + "%"; }
+
+  function setView(next, keepPanel) {
+    if (fan) fan.pz.stop();
+    if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
+    view = next;
+    if (!keepPanel) closePanel();
+    fan = null; map = null;
+    ui.stage.textContent = "";
+    root.setAttribute("data-view", view);
+    Array.prototype.forEach.call(ui.nav.children, function (b) {
+      if (b.getAttribute("data-view") === view) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
+    Array.prototype.forEach.call(ui.tools.children, function (t) {
+      t.hidden = t === ui.missing || t.getAttribute("data-for").split(" ").indexOf(view) === -1;
+    });
+    ui.modes.hidden = view !== "timeline";
+    Array.prototype.forEach.call(ui.modes.children, function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-mode") === timelineMode ? "true" : "false");
+    });
+    if (view === "tree") { ui.gens.value = "99"; buildFan(); fan.pz.set(fitView()); }
+    else if (view === "timeline") buildTimeline();
+    else if (view === "places") buildPlaces();
+    else buildSummary();
+  }
+
+  /* =================================================================
+     Public interface (used only by js/app.js)
+     ================================================================= */
+  var active = false;
+  window.ModernUI = {
+    mount: function (data, helpers) {
+      this.unmount();
+      api = helpers; DATA = data;
+      people = data.people || {}; sources = data.sources || {};
+    },
+    show: function () {
+      active = true;
+      root.hidden = false;
+      if (!ui.stage) { derive(); buildShell(); setView("tree"); }
+      else if (view === "tree") fan.pz.set(fitView());
+      else if (view === "places" && map) paintMap();
+    },
+    hide: function () { active = false; root.hidden = true; },
+    isActive: function () { return active; },
+    openPerson: openPerson,
+    unmount: function () {
+      if (fan) fan.pz.stop();
+      if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
+      cleanup.forEach(function (f) { f(); });
+      cleanup = [];
+      root.textContent = "";
+      root.hidden = true;
+      root.classList.remove("has-panel");
+      active = false;
+      api = DATA = panel = fan = map = places = panelReturn = pendingPlace = null;
+      people = {}; sources = {}; kids = {}; branchOf = {}; ancestors = {}; events = []; ui = {};
+      view = "tree"; timelineMode = "stories";
+    }
+  };
+})();
