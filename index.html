@@ -9,11 +9,12 @@
   <!-- Google Fonts (only permitted external dependency) with graceful serif fallbacks. -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet" />
 
   <!-- Precompiled Tailwind, then heirloom detailing on top. All paths relative. -->
-  <link rel="stylesheet" href="css/tailwind.css?v=20260707k" />
-  <link rel="stylesheet" href="css/custom.css?v=20260707k" />
+  <link rel="stylesheet" href="css/tailwind.css?v=20261222a" />
+  <link rel="stylesheet" href="css/custom.css?v=20261222a" />
+  <link rel="stylesheet" href="css/modern.css?v=20261222a" />
 </head>
 <body class="bg-paper text-ink font-body antialiased">
 
@@ -92,6 +93,10 @@
           <span class="origins-icon" aria-hidden="true">◔</span> <span class="origins-text">Origins</span>
         </button>
 
+        <button id="modern-btn" type="button" class="origins-btn" aria-label="Switch to the new version">
+          <span class="origins-icon" aria-hidden="true">✦</span> <span>New look</span>
+        </button>
+
         <button id="theme-toggle" type="button" class="theme-toggle" aria-pressed="false" aria-label="Switch to dark theme">
           <span class="theme-icon theme-icon-sun" aria-hidden="true">☀</span>
           <span class="theme-icon theme-icon-moon" aria-hidden="true">☾</span>
@@ -125,6 +130,9 @@
     </main>
   </div>
 
+  <!-- ============ Modern design (filled in by js/modern.js after unlock) ============ -->
+  <div id="modern" data-version="20261222a" hidden></div>
+
   <!-- ============ Person modal ============ -->
   <dialog id="person-dialog" class="person-dialog" aria-labelledby="dialog-body">
     <button type="button" class="modal-close" aria-label="Close details">✕</button>
@@ -137,7 +145,8 @@
     <div id="origins-body" class="dialog-body origins-body"></div>
   </dialog>
 
-  <script src="js/data.enc.js?v=20260707k"></script>
-  <script src="js/app.js?v=20260707k"></script>
+  <script src="js/data.enc.js?v=20261222a"></script>
+  <script src="js/modern.js?v=20261222a"></script>
+  <script src="js/app.js?v=20261222a"></script>
 </body>
 </html>
