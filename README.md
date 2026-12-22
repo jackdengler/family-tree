@@ -33,14 +33,42 @@ css/custom.css       Heirloom styling layered on top of Tailwind
 js/data.enc.js       window.FAMILY_DATA_ENC — encrypted family data (ciphertext only)
 js/app.js            Unlock gate + all interactivity (tree, modal, search, theme)
 .nojekyll            Tells GitHub Pages to serve files as-is
+js/modern.js         Modern design (fan chart, panel, Timeline, Places, Summary)
+css/modern.css       Styles for the modern design
+js/geo.js            Generated public map data, loaded on demand
+js/geo-lookup.js     Offline place-name matching
 tools/               Build tooling — Tailwind CLI + encrypt-data.mjs (NOT deployed)
 ```
+
+## Two designs
+
+The archive has two interchangeable interfaces over the same decrypted data:
+
+- **Classic** (`js/app.js`, `css/custom.css`) — the original parchment map. The default.
+- **Modern** (`js/modern.js`, `css/modern.css`) — a fan chart coloured by grandparent
+  line, a side panel per person, and Timeline, Places and Summary views.
+
+Switch with **New look** in the classic header and **Classic** in the modern one. The
+choice is remembered on that device (`localStorage`, `dengler-design`).
+
+**Places** works entirely offline: `js/geo.js` bundles the base map and a gazetteer, and
+`js/geo-lookup.js` matches place names in the browser, so no family place is ever sent
+to a mapping service. Both load only when Places is first opened. County, region and
+country matches are marked approximate; anything it cannot match is listed under "not on
+map". To pin a place exactly, add an optional top-level `places` object to the data:
+
+```js
+places: { "Siennów, Galicia": [49.96, 22.5] }   // exact place text -> [lat, lon]
+```
+
+Regenerate the bundled map data with `cd tools && npm install && npm run build:geo`.
+Map data: Natural Earth, US Census, and GeoNames (CC BY 4.0).
 
 ## Privacy gate & encryption
 
 On load the site shows a full-screen **unlock gate** styled as an iPhone-style
 numeric passcode: a row of progress dots (one per digit — the count derives from
-`PASSCODE_LENGTH` in `js/app.js`, currently 8) above an iOS-style circular keypad
+`PASSCODE_LENGTH` in `js/app.js`, currently 4) above an iOS-style circular keypad
 (1–9, then blank / 0 / delete). Digits can be entered by tapping the keypad or by
 typing on a physical keyboard (number keys enter, Backspace deletes); the typed
 digits are never shown — only the dots fill. When the last digit is entered the

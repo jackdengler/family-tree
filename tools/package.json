@@ -4,9 +4,14 @@
   "private": true,
   "description": "Build tooling (Tailwind CLI) for the Dengler Family Tree site. The site itself has no runtime dependencies.",
   "scripts": {
-    "build:css": "tailwindcss -c ./tailwind.config.js -i ./input.css -o ../css/tailwind.css --minify"
+    "build:css": "tailwindcss -c ./tailwind.config.js -i ./input.css -o ../css/tailwind.css --minify",
+    "build:geo": "node build-geo.mjs"
   },
   "devDependencies": {
-    "tailwindcss": "^3.4.17"
+    "all-the-cities": "^3.1.0",
+    "sane-topojson": "^4.0.0",
+    "tailwindcss": "^3.4.17",
+    "topojson-client": "^3.1.0",
+    "us-atlas": "^3.0.1"
   }
 }

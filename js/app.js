@@ -727,6 +727,7 @@
   function openModal(personId, triggerEl, opts) {
     var p = people[personId];
     if (!p) return;
+    if (modern && modern.isActive()) { modern.openPerson(personId); return; }
     // Modal-to-modal navigation (dialog already open) keeps the ORIGINAL
     // trigger so focus returns to the tree/search after the whole excursion.
     if (!dialog.open) {
@@ -895,14 +896,38 @@
       : ((window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
     applyTheme(mode);
   }
-  if (themeToggle) {
-    themeToggle.addEventListener("click", function () {
-      var next = root.classList.contains("dark") ? "light" : "dark";
-      applyTheme(next);
-      try { window.localStorage.setItem("dengler-theme", next); } catch (e) {}
-    });
+  function toggleTheme() {
+    var next = root.classList.contains("dark") ? "light" : "dark";
+    applyTheme(next);
+    try { window.localStorage.setItem("dengler-theme", next); } catch (e) {}
   }
+  if (themeToggle) themeToggle.addEventListener("click", toggleTheme);
   initTheme();
+
+  /* ===================================================================
+     Design switch: classic (this file) or modern (js/modern.js).
+     Only the choice of design is remembered, never any family data.
+     =================================================================== */
+  var DESIGN_STORE = "dengler-design";
+  var modern = window.ModernUI || null;
+  var modernBtn = document.getElementById("modern-btn");
+  function readDesign() {
+    try { return window.localStorage.getItem(DESIGN_STORE); } catch (e) { return null; }
+  }
+  function showDesign(name, byUser) {
+    var on = name === "modern" && !!modern;
+    if (byUser) { try { window.localStorage.setItem(DESIGN_STORE, on ? "modern" : "classic"); } catch (e) {} }
+    root.classList.toggle("ui-modern", on);
+    if (modern) { if (on) modern.show(); else modern.hide(); }
+    if (byUser) {
+      var next = on ? document.getElementById("m-classic") : modernBtn;
+      if (next) next.focus();
+    }
+  }
+  if (modernBtn) {
+    modernBtn.hidden = !modern;
+    modernBtn.addEventListener("click", function () { showDesign("modern", true); });
+  }
 
   /* ===================================================================
      Crypto (Web Crypto API, no libraries)
@@ -1142,24 +1167,25 @@
     else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); deleteDigit(); }
   });
 
-  if (lockBtn) {
-    lockBtn.addEventListener("click", function () {
-      clearStoredKey();
-      // Purge every trace of the decrypted data from the DOM.
-      clearMap();
-      if (dialogBody) dialogBody.innerHTML = "";
-      if (dialog && dialog.open) dialog.close();
-      if (originsBody) originsBody.innerHTML = "";
-      if (originsDialog && originsDialog.open) originsDialog.close();
-      DATA = null; people = {}; sources = {};
-      searchIndex = []; nodeCardById = {}; treeNodeIds = {}; childrenIndex = {};
-      initialized = false;
-      if (searchInput) searchInput.value = "";
-      clearResults();
-      pageFrame.hidden = true;
-      showGate();
-    });
+  function lockArchive() {
+    clearStoredKey();
+    if (modern) modern.unmount();
+    root.classList.remove("ui-modern");
+    // Purge every trace of the decrypted data from the DOM.
+    clearMap();
+    if (dialogBody) dialogBody.innerHTML = "";
+    if (dialog && dialog.open) dialog.close();
+    if (originsBody) originsBody.innerHTML = "";
+    if (originsDialog && originsDialog.open) originsDialog.close();
+    DATA = null; people = {}; sources = {};
+    searchIndex = []; nodeCardById = {}; treeNodeIds = {}; childrenIndex = {};
+    initialized = false;
+    if (searchInput) searchInput.value = "";
+    clearResults();
+    pageFrame.hidden = true;
+    showGate();
   }
+  if (lockBtn) lockBtn.addEventListener("click", lockArchive);
 
   /* ===================================================================
      init(data) — the single entry point once decrypted
@@ -1209,6 +1235,18 @@
       });
     }
     wireSearch();
+    if (modern) {
+      modern.mount(data, {
+        fullName: fullName, lifespanText: lifespanText, precisionDate: precisionDate,
+        searchTerms: searchTerms, prefersReducedMotion: prefersReducedMotion,
+        crossedOcean: crossedOcean, buildHeritageSection: buildHeritageSection,
+        toggleTheme: toggleTheme, openOrigins: openOrigins, lock: lockArchive,
+        showClassic: function () { showDesign("classic", true); }
+      });
+      // A fault in the alternative design must never block the archive.
+      try { showDesign(readDesign(), false); }
+      catch (e) { if (window.console) window.console.error(e); modern.unmount(); showDesign("classic", false); }
+    }
     initialized = true;
   }
 
