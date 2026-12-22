@@ -33,7 +33,8 @@
     netherlands: ["NL", "", 52.2, 5.4], holland: ["NL", "", 52.2, 5.4], belgium: ["BE", "", 50.6, 4.6],
     austria: ["AT", "", 47.6, 14.1], switzerland: ["CH", "", 46.8, 8.2], "czech republic": ["CZ", "", 49.8, 15.5],
     bohemia: ["CZ", "", 49.8, 14.5], denmark: ["DK", "", 56, 9.8], norway: ["NO", "", 61, 9],
-    sweden: ["SE", "", 61, 15], italy: ["IT", "", 42.8, 12.5], luxembourg: ["LU", "", 49.8, 6.1]
+    sweden: ["SE", "", 61, 15], italy: ["IT", "", 42.8, 12.5], "channel islands": ["GB", "", 49.21, -2.13], jersey: ["GB", "", 49.21, -2.13], guernsey: ["GB", "", 49.46, -2.58],
+    luxembourg: ["LU", "", 49.8, 6.1]
   };
 
   // Regions and historical territories: always reported as approximate.
@@ -60,7 +61,7 @@
       norfolk: [52.7, 1], northamptonshire: [52.3, -0.9], northumberland: [55.2, -2.1], nottinghamshire: [53.1, -1], oxfordshire: [51.8, -1.3],
       rutland: [52.7, -0.6], shropshire: [52.6, -2.7], somerset: [51.1, -2.9], staffordshire: [52.8, -2], suffolk: [52.2, 1],
       surrey: [51.3, -0.4], sussex: [50.9, -0.2], warwickshire: [52.3, -1.6], westmorland: [54.4, -2.7], wiltshire: [51.3, -1.9],
-      worcestershire: [52.2, -2.2], yorkshire: [53.9, -1.4], badby: [52.23, -1.18],
+      glamorgan: [51.6, -3.4], worcestershire: [52.2, -2.2], yorkshire: [53.9, -1.4], badby: [52.23, -1.18],
       antrim: [54.8, -6.2], armagh: [54.3, -6.6], down: [54.3, -5.9], fermanagh: [54.4, -7.6], londonderry: [54.9, -6.9], tyrone: [54.6, -7.3] },
     CA: { ontario: [44.5, -79.5], quebec: [46.8, -72], "nova scotia": [45, -63], "new brunswick": [46.5, -66.4], "new france": [46.8, -71.5] }
   };
@@ -135,6 +136,13 @@
         if (abbr && ABBR[abbr]) { state = abbr; continue; }
       }
       rest.unshift(s);
+    }
+
+    // Austrian-ruled Galicia: records say Austria, the places are in Poland.
+    if (parts.some(function (r) { return /\bgalicia\b/.test(r) || r === "siennow"; })) {
+      state = null;
+      country = COUNTRIES.poland;
+      rest = parts.map(function (r) { return /\bgalicia\b/.test(r) ? "galicia" : r; }).filter(function (r) { return !COUNTRIES[r]; });
     }
 
     if (state) return lookupUS(geo, state, rest);

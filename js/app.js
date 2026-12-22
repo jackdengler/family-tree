@@ -145,6 +145,15 @@
     return sibs;
   }
 
+  // A person "crossed the ocean" if they were born in Europe but died in North
+  // America — i.e. the immigrant generation. Matched loosely on recorded places.
+  var EUROPE_RE = /\b(europe|poland|galicia|silesia|prussia|austria|hungary|bohemia|moravia|ireland|monaghan|england|scotland|wales|glamorgan|cornwall|channel\s*islands?|guernsey|germany|bavaria|italy|france|netherlands|holland|surrey|warwickshire|lincolnshire|county\s*durham|kenilworth|rowington|wootton\s*wawen|sienn[oó]w)\b/i;
+  var NORTH_AMERICA_RE = /\b(united\s*states|u\.s\.?a?|america|canada|ontario|quebec|nova\s*scotia|pennsylvania|maryland|minnesota|ohio|connecticut|massachusetts|new\s*hampshire|new\s*jersey|maine|new\s*york|virginia|west\s*virginia|rhode\s*island|delaware|michigan|illinois|wisconsin|iowa|missouri|kentucky|indiana)\b/i;
+  function placeOf(ev) { return (ev && ev.place) || ""; }
+  function crossedOcean(p) {
+    return EUROPE_RE.test(placeOf(p.birth)) && NORTH_AMERICA_RE.test(placeOf(p.death));
+  }
+
   function makePersonCard(p) {
     var card = el("button", "person-card");
     card.type = "button";
@@ -152,6 +161,10 @@
     if (p.living) card.classList.add("is-living");
     if (hasUncertainty(p)) card.classList.add("is-uncertain");
     if (p.uncertain === true) card.classList.add("is-placeholder");
+    if (crossedOcean(p)) {
+      card.classList.add("is-immigrant");
+      card.title = "Born in Europe, died in North America — crossed the ocean";
+    }
     card.setAttribute("aria-label", fullName(p) + ", " + p.relation + ". Open details.");
 
     var inner = el("span", "card-inner");
@@ -187,6 +200,11 @@
     inner.appendChild(metaRow);
 
     card.appendChild(inner);
+    if (crossedOcean(p)) {
+      var mark = el("span", "card-immigrant-mark", "⚓");
+      mark.setAttribute("aria-hidden", "true");
+      card.appendChild(mark);
+    }
     card.addEventListener("click", function () { openModal(p.id, card); });
     nodeCardById[p.id] = card;
     return card;
@@ -197,10 +215,10 @@
      y = generation (root at the bottom); x by recursive leaf-packing so
      nothing overlaps and a couple sits centered over their shared child.
      ------------------------------------------------------------------- */
-  var CARD_W = 200;      // fixed card width on the map (px, canvas space)
-  var ROW_STEP = 215;    // vertical distance between generation centers
-  var X_STEP = 250;      // horizontal spacing between packed leaves
-  var ENDCAP_H = 40;     // reserved space above a line's end
+  var CARD_W = 176;      // fixed card width on the map (px, canvas space)
+  var ROW_STEP = 156;    // vertical distance between generation centers
+  var X_STEP = 208;      // horizontal spacing between packed leaves
+  var ENDCAP_H = 30;     // reserved space above a line's end
 
   var mapViewport = document.getElementById("map-viewport");
   var mapCanvas = document.getElementById("map-canvas");
@@ -274,7 +292,7 @@
       minT = Math.min(minT, n.y - n.h / 2 - (n.parents.length ? 0 : ENDCAP_H));
       maxB = Math.max(maxB, n.y + n.h / 2);
     });
-    var PAD = 150;
+    var PAD = 96;
     var ox = -minL + PAD, oy = -minT + PAD;
     mapBounds.w = (maxR - minL) + PAD * 2;
     mapBounds.h = (maxB - minT) + PAD * 2;
@@ -350,13 +368,23 @@
   }
   function applyView(animate) {
     if (!mapCanvas) return;
-    if (animate && !prefersReducedMotion()) {
+    var animating = animate && !prefersReducedMotion();
+    if (animating) {
       mapCanvas.style.transition = "transform 0.5s var(--ease)";
       window.clearTimeout(applyView._t);
       applyView._t = window.setTimeout(function () { mapCanvas.style.transition = ""; }, 540);
     } else {
       mapCanvas.style.transition = "";
     }
+    // Promote to a compositor layer only WHILE moving, then drop the promotion
+    // at rest. This keeps pans/zooms smooth but lets the browser re-rasterize
+    // the card text crisply at the settled scale — so labels never stay a
+    // blurry, GPU-stretched bitmap (the bug when zoomed far out).
+    mapCanvas.style.willChange = "transform";
+    window.clearTimeout(applyView._wc);
+    applyView._wc = window.setTimeout(function () {
+      mapCanvas.style.willChange = "auto";
+    }, animating ? 620 : 220);
     mapCanvas.style.transform = "translate(" + view.tx + "px," + view.ty + "px) scale(" + view.scale + ")";
   }
   function zoomAbout(clientX, clientY, newScale) {
@@ -580,6 +608,40 @@
     return section;
   }
 
+  // A person's own heritage breakdown, computed from THEIR ancestors (each parent
+  // half, and so on). Shown only when at least one ancestor is known, so it adds
+  // information beyond the person's own birthplace.
+  function buildHeritageSection(p) {
+    var hasAncestors = (p.parents || []).some(function (id) { return people[id]; });
+    if (!hasAncestors) return null;
+    var data = computeOrigins(p.id);
+    if (!data.length) return null;
+    var section = el("section", "modal-heritage");
+    section.appendChild(el("h3", "modal-subhead", "Heritage"));
+    var bar = el("div", "heritage-bar");
+    data.forEach(function (dseg) {
+      var seg = el("span", "heritage-seg");
+      seg.style.width = (dseg.fraction * 100) + "%";
+      seg.style.background = metaFor(dseg.country).color;
+      seg.title = metaFor(dseg.country).label + " — " + fmtPct(dseg.fraction);
+      bar.appendChild(seg);
+    });
+    section.appendChild(bar);
+    var list = el("ul", "heritage-legend");
+    data.forEach(function (drow) {
+      var meta = metaFor(drow.country);
+      var li = el("li", "heritage-row");
+      var sw = el("span", "heritage-swatch");
+      sw.style.background = meta.color;
+      li.appendChild(sw);
+      li.appendChild(el("span", "heritage-row-label", meta.label));
+      li.appendChild(el("span", "heritage-row-pct", fmtPct(drow.fraction)));
+      list.appendChild(li);
+    });
+    section.appendChild(list);
+    return section;
+  }
+
   function buildModal(p) {
     dialogBody.innerHTML = "";
     var header = el("header", "modal-header");
@@ -638,6 +700,9 @@
       unc.appendChild(ul);
       dialogBody.appendChild(unc);
     }
+
+    var heritage = buildHeritageSection(p);
+    if (heritage) dialogBody.appendChild(heritage);
 
     var family = buildFamilySection(p);
     if (family) dialogBody.appendChild(family);
@@ -1070,11 +1135,28 @@
   renderDots();
 
   if (keypad) {
+    var lastPointerTap = -1000;
+    function actKey(btn) {
+      if (btn.dataset.action === "delete") deleteDigit();
+      else if (btn.dataset.digit != null) addDigit(btn.dataset.digit);
+    }
+    // Respond on pointerdown so a tap registers the instant the finger lands —
+    // far snappier than waiting for `click` (which fires only on release, after
+    // the browser's tap-disambiguation delay). Native :active gives the press
+    // feedback. `click` is kept as a guarded fallback for keyboard / assistive
+    // tech (those clicks have no preceding pointerdown, so they're not skipped).
+    keypad.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return; // primary button only
+      var btn = e.target.closest("button.key");
+      if (!btn || btn.classList.contains("key-blank")) return;
+      lastPointerTap = e.timeStamp;
+      actKey(btn);
+    });
     keypad.addEventListener("click", function (e) {
       var btn = e.target.closest("button.key");
       if (!btn) return;
-      if (btn.dataset.action === "delete") deleteDigit();
-      else if (btn.dataset.digit != null) addDigit(btn.dataset.digit);
+      if (e.timeStamp - lastPointerTap < 700) return; // already handled on pointerdown
+      actKey(btn);
     });
   }
 
@@ -1157,6 +1239,7 @@
       modern.mount(data, {
         fullName: fullName, lifespanText: lifespanText, precisionDate: precisionDate,
         searchTerms: searchTerms, prefersReducedMotion: prefersReducedMotion,
+        crossedOcean: crossedOcean, buildHeritageSection: buildHeritageSection,
         toggleTheme: toggleTheme, openOrigins: openOrigins, lock: lockArchive,
         showClassic: function () { showDesign("classic", true); }
       });
@@ -1181,6 +1264,7 @@
     "Scotland":          { label: "Scotland",                                  color: "#5b6da8" },
     "Wales":             { label: "Wales",                                     color: "#4f8a86" },
     "France":            { label: "France",                                    color: "#8c5a8c" },
+    "Channel Islands":   { label: "Channel Islands (Jersey)",                  color: "#2f8fb0" },
     "Colonial American": { label: "Colonial American (likely English/British)", color: "#8a7857" }
   };
   var ORIGIN_FALLBACK = "Colonial American";
@@ -1191,7 +1275,11 @@
   function originCountry(place) {
     if (!place) return ORIGIN_FALLBACK;
     var s = String(place).toLowerCase();
-    if (/\bengland\b|warwickshire|durham|london|yorkshire|\bkent\b|essex|somerset|devon|suffolk|norfolk|britain|\buk\b|badby|northampton/.test(s)) return "England";
+    // Channel Islands (Jersey/Guernsey) — check first, and never match "New Jersey".
+    if (/channel\s*islands?|guernsey/.test(s) || (/\bjersey\b/.test(s) && !/new\s+jersey/.test(s))) return "Channel Islands";
+    // England — use unambiguous tokens; avoid essex/suffolk/london/durham, which
+    // collide with US places (Essex & Suffolk Co. MA, New London CT, Durham NC).
+    if (/\bengland\b|warwickshire|yorkshire|\bkent\b|somerset|\bdevon\b|norfolk|\bsurrey\b|britain|\buk\b|badby|northampton|county\s*durham/.test(s)) return "England";
     if (/ireland|monaghan|carrickmacross|\bcork\b|galway|\bmayo\b|donegal/.test(s)) return "Ireland";
     if (/poland|galicia|siennów|siennow|przemy/.test(s)) return "Poland";
     if (/germany|bavaria|bayern|prussia|baden/.test(s)) return "Germany";

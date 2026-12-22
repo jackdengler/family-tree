@@ -437,7 +437,7 @@
       seg.appendChild(t);
       return;
     }
-    var c = polar((r0 + r1) / 2, mid), rot = mid < 0 ? mid + 90 : mid - 90, name = shortName(p);
+    var c = polar((r0 + r1) / 2, mid), rot = mid < 0 ? mid + 90 : mid - 90, name = (api.crossedOcean(p) ? "⚓\uFE0E " : "") + shortName(p);
     var place = "translate(" + c[0].toFixed(2) + " " + c[1].toFixed(2) + ") rotate(" + rot.toFixed(2) + ")";
     var fs = Math.min(fitFont(name, r1 - r0 - 12, 15), arc * 0.62);
     var two = arc > fs * 2.5;
@@ -929,6 +929,7 @@
     var n = p.name || {}, aka = [n.maidenName && "née " + n.maidenName, n.nickname && "known as “" + n.nickname + "”"].filter(Boolean).join(", ");
     if (aka) t.appendChild(el("p", "m-muted", aka));
     t.appendChild(el("p", "m-muted", [p.relation, lifespan(p)].filter(Boolean).join(" · ")));
+    if (api.crossedOcean(p)) t.appendChild(el("p", "m-voyage", "⚓\uFE0E Crossed the ocean"));
     head.appendChild(t);
     body.appendChild(head);
 
@@ -1035,6 +1036,8 @@
       g[1].forEach(function (id) { c.appendChild(personRow(id)); });
     });
     if (!any) c.appendChild(el("p", "m-muted", "No relatives recorded."));
+    var heritage = api.buildHeritageSection(p);
+    if (heritage) c.appendChild(heritage);
     if (!ancestors[p.id] || p.id === DATA.root) return;
     var paths = descentPaths(p.id);
     paths.forEach(function (path, i) {
