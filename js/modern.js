@@ -408,7 +408,7 @@
     var seg = svg("g", {
       "data-id": n.id, role: "button", tabindex: "-1",
       "aria-label": api.fullName(p) + ", " + (p.relation || "") + ", " + api.lifespanText(p)
-    }, "m-seg" + (n.branch >= 0 ? " m-b" + n.branch : " is-root") + (p.uncertain === true ? " is-uncertain" : ""));
+    }, "m-seg" + (n.branch >= 0 ? " m-b" + n.branch : " is-root") + (gradeOf(p) === "lead" ? " is-uncertain" : ""));
     n.el = seg;
     g.appendChild(seg);
 
@@ -879,6 +879,101 @@
   }
 
   /* =================================================================
+     Research — how complete the tree is, and where to look next
+     ================================================================= */
+  var GRADES = {
+    proven: ["Documented", "A record or a published scholarly genealogy states this family link."],
+    probable: ["Probable", "Compiled genealogies agree on this family link, but no record stating it has been checked."],
+    lead: ["Unproven lead", "Worth checking. Not yet supported by a record."]
+  };
+  function gradeOf(p) {
+    if (p.evidence && GRADES[p.evidence.grade]) return p.evidence.grade;
+    return p.uncertain === true ? "lead" : null;
+  }
+  var GEN_NAMES = ["You", "Parents", "Grandparents", "Great-grandparents"];
+  function genName(g) {
+    if (GEN_NAMES[g]) return GEN_NAMES[g];
+    var n = g - 2, s = n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th";
+    return n + s + " great-grandparents";
+  }
+  function buildResearch() {
+    var page = el("div", "m-page"), doc = el("div", "m-research");
+    doc.appendChild(el("h1", null, "Research"));
+
+    // Walk every pedigree slot so shared ancestors count once per path.
+    var filled = [], ends = {};
+    (function walk(id, gen, line) {
+      if (line.indexOf(id) !== -1) return;
+      filled[gen] = (filled[gen] || 0) + 1;
+      var ps = (people[id].parents || []).filter(exists).slice(0, 2);
+      if (ps.length < 2) {
+        var e = ends[id] || (ends[id] = { id: id, share: 0, missing: 2 - ps.length });
+        e.share += Math.pow(0.5, gen) * (2 - ps.length) / 2;
+      }
+      ps.forEach(function (p) { walk(p, gen + 1, line.concat(id)); });
+    })(DATA.root, 0, []);
+
+    var sec = el("section");
+    sec.appendChild(el("h2", null, "How complete each generation is"));
+    var table = el("ul", "m-cover");
+    filled.slice(1).forEach(function (n, i) {
+      var g = i + 1, of = Math.pow(2, g), li = el("li"), bar = el("span", "m-cover-bar"), fill = el("span");
+      fill.style.width = Math.max(0.5, n / of * 100) + "%";
+      bar.appendChild(fill);
+      li.appendChild(el("span", null, genName(g)));
+      li.appendChild(bar);
+      li.appendChild(el("span", "m-muted", n.toLocaleString() + " of " + of.toLocaleString()));
+      table.appendChild(li);
+    });
+    sec.appendChild(table);
+    doc.appendChild(sec);
+
+    var list = Object.keys(ends).map(function (k) { return ends[k]; })
+      .sort(function (a, b) { return b.share - a.share; });
+    sec = el("section");
+    sec.appendChild(el("h2", null, "Where the lines stop"));
+    sec.appendChild(el("p", "m-muted", "Ancestors with a parent still missing, starting with those who account for the largest share of the family."));
+    var shown = 12, ol = el("ol", "m-walls");
+    function render() {
+      ol.textContent = "";
+      list.slice(0, shown).forEach(function (e) {
+        var p = people[e.id], li = el("li"), pct = e.share * 100;
+        li.appendChild(personRow(e.id));
+        li.appendChild(el("p", "m-wall-note", (e.missing === 2 ? "Both parents unknown" : "One parent unknown") + " · " +
+          (pct >= 0.1 ? pct.toFixed(1) : "under 0.1") + "% of the family"));
+        if ((p.uncertainties || []).length) {
+          var d = el("details"), s = el("summary", null, plural(p.uncertainties.length, "open question"));
+          d.appendChild(s);
+          var ul = el("ul", "m-notes");
+          p.uncertainties.forEach(function (u) { ul.appendChild(el("li", null, u)); });
+          d.appendChild(ul);
+          li.appendChild(d);
+        }
+        ol.appendChild(li);
+      });
+      more.hidden = shown >= list.length;
+    }
+    var more = btn("m-more", "Show all " + list.length, function () { shown = list.length; render(); });
+    sec.appendChild(ol);
+    sec.appendChild(more);
+    doc.appendChild(sec);
+    render();
+
+    var graded = { proven: [], probable: [], lead: [] };
+    Object.keys(ancestors).forEach(function (id) { var g = gradeOf(people[id]); if (g) graded[g].push(id); });
+    ["lead", "probable"].forEach(function (g) {
+      if (!graded[g].length) return;
+      var s = el("section");
+      s.appendChild(el("h2", null, g === "lead" ? "Unproven leads" : "Probable, not yet proven"));
+      s.appendChild(el("p", "m-muted", GRADES[g][1]));
+      graded[g].forEach(function (id) { s.appendChild(personRow(id)); });
+      doc.appendChild(s);
+    });
+    page.appendChild(doc);
+    ui.stage.appendChild(page);
+  }
+
+  /* =================================================================
      Side panel
      ================================================================= */
   var panelReturn = null, personTab = "story";
@@ -929,6 +1024,12 @@
     var n = p.name || {}, aka = [n.maidenName && "née " + n.maidenName, n.nickname && "known as “" + n.nickname + "”"].filter(Boolean).join(", ");
     if (aka) t.appendChild(el("p", "m-muted", aka));
     t.appendChild(el("p", "m-muted", [p.relation, lifespan(p)].filter(Boolean).join(" · ")));
+    var grade = gradeOf(p);
+    if (grade) {
+      var badge = el("p", "m-grade is-" + grade, GRADES[grade][0]);
+      badge.title = GRADES[grade][1];
+      t.appendChild(badge);
+    }
     if (api.crossedOcean(p)) t.appendChild(el("p", "m-voyage", "⚓\uFE0E Crossed the ocean"));
     head.appendChild(t);
     body.appendChild(head);
@@ -1073,6 +1174,10 @@
   }
   function notesTab(c, p) {
     var u = p.uncertainties || [];
+    if (p.evidence && p.evidence.why) {
+      c.appendChild(el("h3", null, "Evidence"));
+      c.appendChild(el("p", null, p.evidence.why));
+    }
     if (p.uncertain === true) c.appendChild(el("p", null, "This person is a placeholder: their identity is not yet confirmed."));
     if (!u.length) {
       if (p.uncertain !== true) c.appendChild(el("p", "m-muted", "No open research questions recorded."));
@@ -1218,7 +1323,7 @@
   /* =================================================================
      Shell
      ================================================================= */
-  var VIEWS = [["tree", "Tree"], ["timeline", "Timeline"], ["places", "Places"], ["summary", "Summary"]];
+  var VIEWS = [["tree", "Tree"], ["timeline", "Timeline"], ["places", "Places"], ["summary", "Summary"], ["research", "Research"]];
 
   function selectPill(iconName, label, onChange) {
     var wrap = el("label", "m-pill m-select");
@@ -1388,6 +1493,7 @@
     if (view === "tree") { ui.gens.value = "99"; buildFan(); fan.pz.set(fitView()); }
     else if (view === "timeline") buildTimeline();
     else if (view === "places") buildPlaces();
+    else if (view === "research") buildResearch();
     else buildSummary();
   }
 
