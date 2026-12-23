@@ -8,7 +8,7 @@
 
 ## Not built
 - [ ] Artifacts gallery: needs scans or photos in the private dataset
-- [ ] Passcode is 4 digits, which can be guessed offline: move to a long passphrase
+- [x] Passcode is now 8 digits, with slower key derivation
 
 ## Review
 Tested with made-up data only; the real archive needs a look after unlocking,
@@ -20,7 +20,7 @@ especially which places land under "not on map".
 - [x] Evidence badge and explanation per person (`evidence: {grade, why}`)
 - [x] Map: bracketed remarks no longer override the place; pins come from the data
 - [x] Every new parent link checked against a second source; findings logged privately
-- [ ] Publish: re-encrypt `js/data.enc.js` with the owner's passcode
+- [x] Publish: re-encrypt `js/data.enc.js` with the owner's passcode
 
 Lesson: a quotation found through a search summary was not on the page it was
 credited to. Open the page before grading anything "Documented".

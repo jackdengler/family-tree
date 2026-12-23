@@ -352,7 +352,7 @@
      ------------------------------------------------------------------- */
   // Min scale is low enough that the full ~8-generation chart (canvas ≈ 5500px
   // wide) fits within a 390/360px phone with margin; 0.12 would only fit desktop.
-  var MIN_SCALE = 0.035, MAX_SCALE = 2.5;
+  var MIN_SCALE = 0.035, MAX_SCALE = 2.5, READABLE_SCALE = 0.25;
   var view = { tx: 0, ty: 0, scale: 1 };
   var pointers = new Map();
   var panLast = null, pinch = null, gestureMoved = 0, suppressClick = false, lastTap = null;
@@ -425,7 +425,14 @@
     centerOnCanvas(mapBounds.w / 2, mapBounds.h / 2, fitScale(), 0.5, animate);
   }
   function initialView() {
-    // On load, show the whole chart (comfortable near-fit) centered.
+    // Once the whole chart would be too small to read, open on the root person
+    // instead; the recenter button still shows everyone.
+    var home = mapNodes[DATA.root];
+    if (home && fitScale() < READABLE_SCALE) {
+      centerOnCanvas(home.sx, home.sy, 0.6, 0.72, false);
+      return;
+    }
+    // Otherwise show the whole chart (comfortable near-fit) centered.
     centerOnCanvas(mapBounds.w / 2, mapBounds.h / 2, clampNum(fitScale(), MIN_SCALE, 0.9), 0.5, false);
   }
 
@@ -976,7 +983,7 @@
   /* ===================================================================
      Unlock gate
      =================================================================== */
-  var PASSCODE_LENGTH = 4;   // number of digits (drives the dot count)
+  var PASSCODE_LENGTH = 8;   // number of digits (drives the dot count)
 
   var gate = document.getElementById("gate");
   var gateRemember = document.getElementById("gate-remember");
