@@ -49,11 +49,11 @@
     if (!evt) return null;
     if (!evt.date) return evt.precision === "unknown" ? "Unknown" : null;
     var out = evt.date;
-    var m = String(evt.date).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    var m = String(evt.date).match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/);
     if (m) {
       var months = ["January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December"];
-      out = parseInt(m[3], 10) + " " + months[parseInt(m[2], 10) - 1] + " " + m[1];
+      out = (m[3] ? parseInt(m[3], 10) + " " : "") + months[parseInt(m[2], 10) - 1] + " " + m[1];
     }
     switch (evt.precision) {
       case "circa": return "c. " + out;
