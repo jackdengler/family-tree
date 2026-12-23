@@ -913,13 +913,17 @@
 
   /* ===================================================================
      Design switch: classic (this file) or modern (js/modern.js).
+     Classic is hidden for now: set SHOW_CLASSIC to true to bring back the
+     switch. It still serves as the fallback if the modern design fails.
      Only the choice of design is remembered, never any family data.
      =================================================================== */
+  var SHOW_CLASSIC = false;
   var DESIGN_STORE = "dengler-design";
   var modern = window.ModernUI || null;
   var modernBtn = document.getElementById("modern-btn");
   function readDesign() {
-    try { return window.localStorage.getItem(DESIGN_STORE); } catch (e) { return null; }
+    if (!SHOW_CLASSIC) return "modern";
+    try { return window.localStorage.getItem(DESIGN_STORE) || "modern"; } catch (e) { return "modern"; }
   }
   function showDesign(name, byUser) {
     var on = name === "modern" && !!modern;
@@ -932,7 +936,7 @@
     }
   }
   if (modernBtn) {
-    modernBtn.hidden = !modern;
+    modernBtn.hidden = !modern || !SHOW_CLASSIC;
     modernBtn.addEventListener("click", function () { showDesign("modern", true); });
   }
 
@@ -1248,7 +1252,7 @@
         searchTerms: searchTerms, prefersReducedMotion: prefersReducedMotion,
         crossedOcean: crossedOcean, buildHeritageSection: buildHeritageSection,
         toggleTheme: toggleTheme, openOrigins: openOrigins, lock: lockArchive,
-        showClassic: function () { showDesign("classic", true); }
+        showClassic: SHOW_CLASSIC ? function () { showDesign("classic", true); } : null
       });
       // A fault in the alternative design must never block the archive.
       try { showDesign(readDesign(), false); }
