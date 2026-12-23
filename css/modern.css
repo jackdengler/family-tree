@@ -135,6 +135,30 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-descent .m-muted { white-space: nowrap; }
 .m-sources li { padding: 12px 0; border-bottom: 1px solid var(--m-line); overflow-wrap: anywhere; }
 .m-sources a { color: var(--m-accent); text-underline-offset: 3px; }
+/* Scans of the original records */
+.m-scans { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 8px; }
+#modern .m-scan-thumb { width: calc(50% - 5px); text-align: left; font-size: 12px; line-height: 1.35; color: var(--m-muted); }
+.m-scan-thumb img { display: block; width: 100%; height: 92px; margin-bottom: 5px; object-fit: cover; object-position: left top; border-radius: 10px; border: 1px solid var(--m-line); background: #fff; }
+.m-scan-thumb:hover img { border-color: var(--m-accent); }
+.m-scan { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #141512; color: #f3f3ec; }
+.m-scan[open] { display: flex; flex-direction: column; }
+.m-scan::backdrop { background: #141512; }
+.m-scan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: max(12px, env(safe-area-inset-top)) 14px 10px 18px; }
+#modern .m-scan-head h2 { font-size: 20px; padding-top: 6px; }
+.m-scan-head p { margin-top: 4px !important; font-size: 13px; color: #b9bab0; }
+#modern .m-scan .m-round { flex: none; background: #2b2d28; color: #f3f3ec; box-shadow: none; }
+#modern .m-scan .m-round:hover { background: #3a3d36; }
+.m-scan-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.m-scan-stage.is-dragging { cursor: grabbing; }
+.m-scan-stage img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.m-scan-status { position: absolute; inset: 0; display: grid; place-items: center; color: #b9bab0; }
+.m-scan-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; padding: 10px 14px max(14px, env(safe-area-inset-bottom)); }
+.m-scan-group { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.m-scan-modes { gap: 0; padding: 3px; border-radius: 20px; background: #2b2d28; }
+#modern .m-scan-modes button { height: 34px; padding: 0 16px; border-radius: 17px; }
+#modern .m-scan-modes [aria-pressed=true] { background: #f3f3ec; color: #1a1d17; }
+.m-flip .m-icon { transform: rotate(180deg); }
+@media print { .m-scan { display: none !important; } }
 .m-notes li { padding: 10px 14px; margin-bottom: 8px; border-radius: 12px; background: var(--m-soft); }
 #modern .m-filter { width: 100%; height: 40px; padding: 0 14px; margin-bottom: 8px; border: 0; border-radius: 12px; background: var(--m-soft); }
 .m-place-person { padding: 8px 0 12px; border-bottom: 1px solid var(--m-line); }

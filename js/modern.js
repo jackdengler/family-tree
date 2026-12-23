@@ -49,7 +49,9 @@
     tree: "M6 5h4v4H6zM14 5h4v4h-4zM10 15h4v4h-4zM8 9v3h8V9M12 12v3",
     path: "M6 6h8a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h8",
     print: "M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z",
-    swap: "M4 8h14l-3-3M20 16H6l3 3"
+    swap: "M4 8h14l-3-3M20 16H6l3 3",
+    plus: "M12 5v14M5 12h14",
+    minus: "M5 12h14"
   };
   function icon(name) {
     var s = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, "m-icon");
@@ -1161,16 +1163,152 @@
     (p.spouses || []).forEach(function (s) { add(s.marriage); });
     var list = Object.keys(ids).filter(function (s) { return sources[s]; });
     if (!list.length) { c.appendChild(el("p", "m-muted", "No sources recorded for this person.")); return; }
+    function hasScans(id) { return (sources[id].scans || []).length > 0; }
+    // Records with pictures first; otherwise the original order.
+    list = list.filter(hasScans).concat(list.filter(function (id) { return !hasScans(id); }));
     var ul = el("ul", "m-sources");
     list.forEach(function (id) {
       var s = sources[id], li = el("li"), web = /^https?:\/\//i.test(s.url || "");
       var a = el(web ? "a" : "strong", null, s.label || id);
       if (web) { a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
       li.appendChild(a);
+      if (hasScans(id)) li.appendChild(scanThumbs(s));
       if (s.detail) li.appendChild(el("p", "m-muted", s.detail));
       ul.appendChild(li);
     });
     c.appendChild(ul);
+  }
+
+  /* =================================================================
+     Scans of the original records
+     Each source may carry `scans`: small thumbnails travel with the family
+     data; the pictures are separate files, encrypted with data.scanKey, and
+     are fetched and decrypted only when somebody opens one.
+     ================================================================= */
+  var scanKey = null, scanUrls = {};
+  function bytes(b64) {
+    return Uint8Array.from(window.atob(b64), function (ch) { return ch.charCodeAt(0); });
+  }
+  // A self-contained copy of the page can supply the files itself.
+  function fetchScan(id) {
+    if (window.FAMILY_SCAN_SOURCE) return window.FAMILY_SCAN_SOURCE(id);
+    return window.fetch("scans/" + id + ".bin").then(function (r) {
+      if (!r.ok) throw new Error("scan " + r.status);
+      return r.arrayBuffer();
+    }).then(function (b) { return new Uint8Array(b); });
+  }
+  function loadScan(id) {
+    if (scanUrls[id]) return scanUrls[id];
+    var data = DATA, subtle = window.crypto.subtle;
+    if (!scanKey) scanKey = subtle.importKey("raw", bytes(data.scanKey), "AES-GCM", false, ["decrypt"]);
+    return (scanUrls[id] = Promise.all([scanKey, fetchScan(id)]).then(function (r) {
+      return subtle.decrypt({ name: "AES-GCM", iv: r[1].subarray(0, 12), additionalData: new TextEncoder().encode(id) }, r[0], r[1].subarray(12));
+    }).then(function (buf) {
+      if (DATA !== data) throw new Error("locked");
+      return URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
+    }).catch(function (e) { delete scanUrls[id]; throw e; }));
+  }
+  function forgetScans() {
+    Object.keys(scanUrls).forEach(function (id) { scanUrls[id].then(URL.revokeObjectURL, function () {}); });
+    scanUrls = {}; scanKey = null;
+  }
+  function scanThumbs(source) {
+    var row = el("div", "m-scans");
+    source.scans.forEach(function (scan, i) {
+      var b = btn("m-scan-thumb", null, function () { openScan(source, i); }, "View scan: " + scan.label);
+      var img = el("img");
+      img.src = scan.thumb; img.alt = "";
+      b.appendChild(img);
+      b.appendChild(el("span", null, scan.label));
+      row.appendChild(b);
+    });
+    return row;
+  }
+  function openScan(source, index) {
+    var scans = source.scans, d = el("dialog", "m-scan"), full = false, shown = null, pz = null, turn = 0;
+    var head = el("header", "m-scan-head"), title = el("div"), name = el("h2"), note = el("p");
+    name.id = "m-scan-title";
+    d.setAttribute("aria-labelledby", name.id);
+    title.appendChild(name); title.appendChild(note);
+    head.appendChild(title);
+    var close = btnIcon("close", "Close", function () { d.close(); }, "m-round");
+    head.appendChild(close);
+    var stage = el("div", "m-scan-stage"), img = el("img"), status = el("p", "m-scan-status");
+    img.draggable = false;
+    status.setAttribute("role", "status");
+    stage.appendChild(img); stage.appendChild(status);
+    var foot = el("footer", "m-scan-foot"), pages = el("div", "m-scan-group"), modes = el("div", "m-scan-group m-scan-modes"), zoom = el("div", "m-scan-group");
+    var prev = btnIcon("right", "Previous scan", function () { step(-1); }, "m-round m-flip"), next = btnIcon("right", "Next scan", function () { step(1); }, "m-round");
+    var count = el("span");
+    pages.appendChild(prev); pages.appendChild(count); pages.appendChild(next);
+    var closeUp = btn(null, "Close-up", function () { full = false; show(); }), whole = btn(null, "Full page", function () { full = true; show(); });
+    modes.appendChild(closeUp); modes.appendChild(whole);
+    zoom.appendChild(btnIcon("minus", "Zoom out", function () { if (shown) pz.by(1 / 1.6); }, "m-round"));
+    zoom.appendChild(btnIcon("fit", "Fit on screen", function () { if (shown) pz.to(fit()); }, "m-round"));
+    zoom.appendChild(btnIcon("plus", "Zoom in", function () { if (shown) pz.by(1.6); }, "m-round"));
+    foot.appendChild(pages); foot.appendChild(modes); foot.appendChild(zoom);
+    d.appendChild(head); d.appendChild(stage); d.appendChild(foot);
+    root.appendChild(d);
+
+    function centred(k) { return { k: k, x: (stage.clientWidth - shown.w * k) / 2, y: (stage.clientHeight - shown.h * k) / 2 }; }
+    function fitK() { return Math.min(1.5, (stage.clientWidth - 24) / shown.w, (stage.clientHeight - 24) / shown.h); }
+    function fit() { return centred(fitK()); }
+    // A census strip is far wider than a phone: start at the names, readable.
+    function start() {
+      var k = Math.max(fitK(), Math.min(1.2, stage.clientWidth * 2.6 / shown.w, stage.clientHeight * 0.6 / shown.h)), v = centred(k);
+      if (full || shown.w < shown.h * 2.2) return fit();
+      if (shown.w * k > stage.clientWidth) v.x = 12;
+      return v;
+    }
+    pz = panZoom(stage, {
+      bounds: function () { return shown ? { x0: 0, y0: 0, x1: shown.w, y1: shown.h } : { x0: 0, y0: 0, x1: 1, y1: 1 }; },
+      min: function () { return shown ? fitK() * 0.8 : 1; }, max: 4,
+      onChange: function (v) { img.style.transform = "translate(" + v.x + "px," + v.y + "px) scale(" + v.k + ")"; }
+    });
+    stage.addEventListener("dblclick", function (e) {
+      if (!shown) return;
+      var r = stage.getBoundingClientRect(), v = pz.get(), k = v.k > fitK() * 1.8 ? 0 : Math.min(4, v.k * 2.5), x = e.clientX - r.left, y = e.clientY - r.top;
+      pz.to(k ? { k: k, x: x - (x - v.x) * (k / v.k), y: y - (y - v.y) * (k / v.k) } : fit());
+    });
+    function step(by) { index = (index + by + scans.length) % scans.length; full = false; show(); }
+    function show() {
+      var scan = scans[index], file = full && scan.full ? scan.full : scan, mine = ++turn;
+      name.textContent = scan.label;
+      note.textContent = full ? "" : scan.note || "";
+      note.hidden = !note.textContent;
+      pages.hidden = scans.length < 2;
+      count.textContent = (index + 1) + " of " + scans.length;
+      modes.hidden = !scan.full;
+      closeUp.setAttribute("aria-pressed", String(!full));
+      whole.setAttribute("aria-pressed", String(full));
+      pz.stop(); shown = null; img.style.visibility = "hidden";
+      status.hidden = false; status.textContent = "Opening the scan…";
+      loadScan(file.id).then(function (url) {
+        if (mine !== turn) return null;
+        img.src = url; img.alt = "Scan of " + scan.label;
+        return img.decode();
+      }).then(function () {
+        if (mine !== turn || !d.open) return;
+        shown = file; img.style.width = file.w + "px"; img.style.height = file.h + "px";
+        img.style.visibility = ""; status.hidden = true;
+        pz.set(start());
+      }).catch(function () { if (mine === turn) status.textContent = "This scan could not be opened. Please try again."; });
+    }
+    function refit() { if (shown) pz.set(start()); }
+    d.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowRight" && scans.length > 1) step(1);
+      else if (e.key === "ArrowLeft" && scans.length > 1) step(-1);
+      else if ((e.key === "+" || e.key === "=") && shown) pz.by(1.6);
+      else if (e.key === "-" && shown) pz.by(1 / 1.6);
+    });
+    window.addEventListener("resize", refit);
+    d.addEventListener("close", function () {
+      turn++; pz.stop(); window.removeEventListener("resize", refit);
+      d.remove(); forgetScans();
+    });
+    d.showModal();
+    close.focus();
+    show();
   }
   function notesTab(c, p) {
     var u = p.uncertainties || [];
@@ -1524,6 +1662,7 @@
       if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
       cleanup.forEach(function (f) { f(); });
       cleanup = [];
+      forgetScans();
       root.textContent = "";
       root.hidden = true;
       root.classList.remove("has-panel");
