@@ -1353,7 +1353,7 @@
     menu.id = "m-menu";
     menu.hidden = true;
     menu.appendChild(el("p", "m-muted", (DATA.meta && DATA.meta.title) || ""));
-    [["Classic version", api.showClassic], ["Origins", api.openOrigins], ["Light / dark", function () { api.toggleTheme(); if (map && view === "places") paintMap(); }], ["Lock archive", api.lock]]
+    (api.showClassic ? [["Classic version", api.showClassic]] : []).concat([["Origins", api.openOrigins], ["Light / dark", function () { api.toggleTheme(); if (map && view === "places") paintMap(); }], ["Lock archive", api.lock]])
       .forEach(function (m) { menu.appendChild(btn(null, m[0], function () { toggleMenu(false); m[1](); })); });
     brand.appendChild(bb);
     brand.appendChild(menu);
@@ -1379,11 +1379,13 @@
 
     // Top right: switch design + search
     var tr = el("div", "m-top-right");
-    var classic = btn("m-pill", null, api.showClassic, "Switch to the classic version");
-    classic.id = "m-classic";
-    classic.appendChild(icon("swap"));
-    classic.appendChild(el("span", null, "Classic"));
-    tr.appendChild(classic);
+    if (api.showClassic) {
+      var classic = btn("m-pill", null, api.showClassic, "Switch to the classic version");
+      classic.id = "m-classic";
+      classic.appendChild(icon("swap"));
+      classic.appendChild(el("span", null, "Classic"));
+      tr.appendChild(classic);
+    }
     var sb = btn("m-pill", null, function () { ui.openSearch(); }, "Search");
     sb.appendChild(icon("search"));
     sb.appendChild(el("span", null, "Search"));
