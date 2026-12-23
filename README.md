@@ -44,7 +44,8 @@ tools/               Build tooling — Tailwind CLI + encrypt-data.mjs (NOT depl
 
 The archive has two interchangeable interfaces over the same decrypted data:
 
-- **Classic** (`js/app.js`, `css/custom.css`) — the original parchment map. The default.
+- **Classic** (`js/app.js`, `css/custom.css`) — the original parchment map. Hidden for now: set
+  `SHOW_CLASSIC` to `true` in `js/app.js` to bring back the switch described below.
 - **Modern** (`js/modern.js`, `css/modern.css`) — a fan chart coloured by grandparent
   line, a side panel per person, and Timeline, Places, Summary and Research views.
 
