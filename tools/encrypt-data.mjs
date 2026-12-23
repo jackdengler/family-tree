@@ -16,7 +16,7 @@
 import { webcrypto as crypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const ITERATIONS = 310000;
+const ITERATIONS = 1000000;
 
 function fail(msg) {
   process.stderr.write("encrypt-data: " + msg + "\n");
