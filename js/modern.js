@@ -1283,7 +1283,7 @@
       whole.setAttribute("aria-pressed", String(full));
       pz.stop(); shown = null; img.style.visibility = "hidden";
       status.hidden = false; status.textContent = "Opening the scan…";
-      loadScan(file.id).then(function (url) {
+      (file.load ? file.load() : loadScan(file.id)).then(function (url) {
         if (mine !== turn) return null;
         img.src = url; img.alt = "Scan of " + scan.label;
         return img.decode();
@@ -1459,9 +1459,140 @@
   function fold(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); }
 
   /* =================================================================
+     Photos and clippings
+     These never ship with the site. They stay in the owner's private
+     repository and are read from there with a GitHub token that is kept on
+     this device only, sent only to api.github.com, and dropped by Lock.
+     ================================================================= */
+  var MEDIA_API = "https://api.github.com/repos/jackdengler/private-data-storage/contents/family-tree/media/";
+  var TOKEN_STORE = "dengler-photos-token";
+  var photoUrls = {}, photoList = null;
+  function photoToken(value) {
+    try {
+      if (value === undefined) return window.localStorage.getItem(TOKEN_STORE);
+      if (value) window.localStorage.setItem(TOKEN_STORE, value);
+      else window.localStorage.removeItem(TOKEN_STORE);
+    } catch (e) {}
+    return value || null;
+  }
+  function fetchMedia(name, token) {
+    return window.fetch(MEDIA_API + encodeURIComponent(name), {
+      headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github.raw+json" }, cache: "no-store"
+    }).then(function (r) {
+      if (!r.ok) { var e = new Error("photos " + r.status); e.status = r.status; throw e; }
+      return r;
+    });
+  }
+  function loadPhoto(name) {
+    if (photoUrls[name]) return photoUrls[name];
+    var data = DATA;
+    return (photoUrls[name] = fetchMedia(name, photoToken()).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      if (DATA !== data) throw new Error("locked");
+      return URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
+    }).catch(function (e) { delete photoUrls[name]; throw e; }));
+  }
+  function forgetPhotos() {
+    Object.keys(photoUrls).forEach(function (n) { photoUrls[n].then(URL.revokeObjectURL, function () {}); });
+    photoUrls = {}; photoList = null;
+  }
+  function buildPhotos() {
+    var page = el("div", "m-page"), doc = el("div", "m-photos"), body = el("div");
+    doc.appendChild(el("h1", null, "Photos"));
+    doc.appendChild(body);
+    page.appendChild(doc);
+    ui.stage.appendChild(page);
+    var data = DATA;
+    function here() { return DATA === data && page.isConnected; }
+
+    function connect(message) {
+      body.textContent = "";
+      var form = el("form", "m-connect"), label = el("label", null, "GitHub token"), input = el("input"), go = el("button", "m-primary", "Show photos");
+      form.appendChild(el("p", null, "Photos and clippings are kept in your private storage, not on this website. Paste a GitHub token that can read private-data-storage to see them."));
+      input.type = "password"; input.autocomplete = "off"; input.spellcheck = false; input.required = true;
+      label.appendChild(input);
+      form.appendChild(label);
+      go.type = "submit";
+      form.appendChild(go);
+      form.appendChild(el("p", "m-muted", "The token stays on this device until you lock the archive or disconnect."));
+      var error = el("p", "m-connect-error", message || "");
+      error.setAttribute("role", "alert");
+      form.appendChild(error);
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (input.value.trim()) load(input.value.trim());
+      });
+      body.appendChild(form);
+    }
+    function load(token) {
+      body.textContent = "";
+      var status = el("p", "m-muted", "Loading photos…");
+      status.setAttribute("role", "status");
+      body.appendChild(status);
+      fetchMedia("media.json", token).then(function (r) { return r.json(); }).then(function (m) {
+        if (!here()) return;
+        photoToken(token);
+        photoList = m.items;
+        render();
+      }).catch(function (e) {
+        if (!here()) return;
+        if (e.status === 401 || e.status === 403 || e.status === 404) {
+          photoToken(null);
+          connect(e.status === 404 ? "No photos found. Check that the token can read private-data-storage." : "GitHub did not accept that token.");
+          return;
+        }
+        status.textContent = "The photos could not be loaded.";
+        body.appendChild(btn("m-more", "Try again", function () { load(token); }));
+      });
+    }
+    function when(date) {
+      return api.precisionDate({ date: date, precision: "exact" }) || date;
+    }
+    function card(item) {
+      var c = el("article", "m-photo");
+      if (item.image) {
+        var open = btn("m-photo-open", null, function () {
+          openScan({ scans: [{ label: item.title, note: when(item.date), w: item.image.w, h: item.image.h, load: function () { return loadPhoto(item.image.file); },
+            full: item.page && item.page.file !== item.image.file ? { w: item.page.w, h: item.page.h, load: function () { return loadPhoto(item.page.file); } } : null }] }, 0);
+        }, "Open picture: " + item.title), img = el("img");
+        img.alt = "";
+        img.style.aspectRatio = item.image.w + " / " + item.image.h;
+        loadPhoto(item.thumb).then(function (url) { img.src = url; }, function () { open.classList.add("is-missing"); });
+        open.appendChild(img);
+        c.appendChild(open);
+      }
+      c.appendChild(el("p", "m-muted", when(item.date)));
+      c.appendChild(el("h3", null, item.title));
+      if (item.confidence !== "confirmed") c.appendChild(el("p", "m-grade" + (item.confidence === "lead" ? " is-lead" : ""), item.confidence === "lead" ? "Possible match" : "Probable match"));
+      c.appendChild(el("p", null, item.text));
+      if (item.note) c.appendChild(el("p", "m-muted", item.note));
+      var who = el("p", "m-photo-who");
+      item.people.filter(exists).forEach(function (id) { who.appendChild(btn("m-link", shortName(people[id]), function () { openPerson(id); })); });
+      c.appendChild(who);
+      var a = el("a", "m-muted", item.source);
+      if (/^https:\/\//.test(item.url)) { a.href = item.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+      c.appendChild(a);
+      return c;
+    }
+    function render() {
+      body.textContent = "";
+      [["", photoList.filter(function (i) { return i.image; })], ["In print", photoList.filter(function (i) { return !i.image; })]].forEach(function (g) {
+        if (!g[1].length) return;
+        if (g[0]) body.appendChild(el("h2", null, g[0]));
+        var grid = el("div", "m-photo-grid");
+        g[1].forEach(function (i) { grid.appendChild(card(i)); });
+        body.appendChild(grid);
+      });
+      body.appendChild(btn("m-more", "Disconnect", function () { photoToken(null); forgetPhotos(); connect(); }));
+    }
+    if (photoList) render();
+    else if (photoToken()) load(photoToken());
+    else connect();
+  }
+
+  /* =================================================================
      Shell
      ================================================================= */
-  var VIEWS = [["tree", "Tree"], ["timeline", "Timeline"], ["places", "Places"], ["summary", "Summary"], ["research", "Research"]];
+  var VIEWS = [["tree", "Tree"], ["timeline", "Timeline"], ["places", "Places"], ["photos", "Photos"], ["summary", "Summary"], ["research", "Research"]];
 
   function selectPill(iconName, label, onChange) {
     var wrap = el("label", "m-pill m-select");
@@ -1633,6 +1764,7 @@
     if (view === "tree") { ui.gens.value = "99"; buildFan(); fan.pz.set(fitView()); }
     else if (view === "timeline") buildTimeline();
     else if (view === "places") buildPlaces();
+    else if (view === "photos") buildPhotos();
     else if (view === "research") buildResearch();
     else buildSummary();
   }
@@ -1657,12 +1789,13 @@
     hide: function () { active = false; root.hidden = true; },
     isActive: function () { return active; },
     openPerson: openPerson,
+    forgetToken: function () { photoToken(null); },
     unmount: function () {
       if (fan) fan.pz.stop();
       if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
       cleanup.forEach(function (f) { f(); });
       cleanup = [];
-      forgetScans();
+      forgetScans(); forgetPhotos();
       root.textContent = "";
       root.hidden = true;
       root.classList.remove("has-panel");

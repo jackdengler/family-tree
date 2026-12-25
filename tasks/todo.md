@@ -7,7 +7,7 @@
 - [x] Browser tests on a made-up 17-generation family
 
 ## Not built
-- [ ] Artifacts gallery: needs scans or photos in the private dataset
+- [x] Photos view: reads pictures and clippings from the private repository
 - [x] Passcode is now 8 digits, with slower key derivation
 
 ## Review
@@ -24,3 +24,11 @@ especially which places land under "not on map".
 
 Lesson: a quotation found through a search summary was not on the page it was
 credited to. Open the page before grading anything "Documented".
+
+# Photos and clippings (December 2026)
+
+- [x] Search free sources; identify people only by printed captions or records
+- [x] Save finds, sources and confidence in the private repository
+- [x] Photos view, loaded with a GitHub token; no picture is published with the site
+- [x] Browser tests: connect, bad token, open, full page, person link, lock, phone
+- [ ] Owner: merge both branches, then connect once with a token
