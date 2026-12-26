@@ -61,3 +61,11 @@ credited to. Open the page before grading anything "Documented".
 - [x] Head counts for all four lines match a separate calculation; everybody is in at least one line
 - [x] Timeline's Stories / All events switch moved to the bottom right with the other view controls
 - [x] Browser tests at 1280, 820, 390 and 360 pixels: no overlapping controls, reload, lock, no errors
+
+## Tree layout switch (26 December 2026)
+
+- [x] Compact is the layout as before; Blanks gives every place in a generation the same size and leaves missing people empty
+- [x] Blanks opens on eight generations, with all of them in the menu; the choice is remembered
+- [x] With a grandparent's line chosen, the grid starts at that grandparent
+- [x] Measured: equal angles in every generation, 2, 4, 8 … places per ring, Compact identical after switching back
+- [x] Browser tests at 17 widths from 320 to 1600 pixels: no overlapping controls, no errors, zooming as fast as Compact
