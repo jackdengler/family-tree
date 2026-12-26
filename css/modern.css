@@ -26,6 +26,7 @@ html.dark #modern {
 #modern[hidden], #modern [hidden] { display: none !important; }
 /* The classic map stays laid out (it measures its cards) but fully inert. */
 html.ui-modern .page-frame { visibility: hidden; }
+html.ui-modern { overscroll-behavior: none; }
 
 #modern button, #modern select, #modern input { font: inherit; color: inherit; letter-spacing: inherit; }
 #modern button { background: none; border: 0; padding: 0; cursor: pointer; }
@@ -74,6 +75,8 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-stage, .m-canvas { position: absolute; inset: 0; }
 .m-canvas { overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .m-canvas.is-dragging { cursor: grabbing; }
+/* The page itself is zoomed in: hand pinches back to the browser so it can be undone. */
+#modern.is-magnified .m-canvas { touch-action: auto; }
 .m-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--m-muted); padding: 24px !important; text-align: center; }
 
 /* ---------- Fan chart ---------- */

@@ -69,3 +69,12 @@ credited to. Open the page before grading anything "Documented".
 - [x] With a grandparent's line chosen, the grid starts at that grandparent
 - [x] Measured: equal angles in every generation, 2, 4, 8 … places per ring, Compact identical after switching back
 - [x] Browser tests at 17 widths from 320 to 1600 pixels: no overlapping controls, no errors, zooming as fast as Compact
+
+## Pinch and scroll on iPhones (26 December 2026)
+
+- [x] The address bar hiding or showing no longer resets the tree or an open scan; turning the phone still refits
+- [x] Menus with small type no longer make Safari zoom the page; if the page is zoomed, a pinch can undo it
+- [x] A finger whose lift is never reported no longer counts as a second finger
+- [x] Place markers are reused instead of rebuilt, so the one being touched never disappears
+- [x] Redraws happen once per frame: about four times faster for the tree on a slowed-down phone
+- [ ] Confirm on a real iPhone (tests used simulated fingers in Chromium)
