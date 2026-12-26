@@ -870,7 +870,7 @@
     var doc = el("article", "m-doc");
     var rail = el("nav", "m-rail");
     rail.setAttribute("aria-label", "Chapters");
-    var title = DATA.root === home ? (DATA.meta && DATA.meta.title) || "The Family" : shortName(people[DATA.root]) + "’s Family";
+    var whose = shortName(people[DATA.root]), title = DATA.root !== home ? whose + (/s$/.test(whose) ? "’" : "’s") + " Family" : (DATA.meta && DATA.meta.title) || "The Family";
     doc.appendChild(el("h1", null, title));
     if (DATA.meta && DATA.meta.subtitle) doc.appendChild(el("p", "m-doc-sub", DATA.meta.subtitle));
 
