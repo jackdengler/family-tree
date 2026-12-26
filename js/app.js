@@ -1349,15 +1349,17 @@
   var originsBtn = document.getElementById("origins-btn");
   var originsLastFocused = null;
 
-  function buildOriginsPanel() {
+  // `from` is the person whose ancestry is added up: the starting person, or the
+  // grandparent called `name` when a single line is shown.
+  function buildOriginsPanel(from, name) {
     if (!originsBody) return;
     originsBody.innerHTML = "";
-    var data = computeOrigins(DATA.root);
+    var data = computeOrigins(from || DATA.root);
 
     var header = el("header", "origins-header");
-    header.appendChild(el("h2", "origins-title font-display", "Where the Family Came From"));
+    header.appendChild(el("h2", "origins-title font-display", name ? "Where " + name + "’s Line Came From" : "Where the Family Came From"));
     header.appendChild(el("p", "origins-lede",
-      "Every ancestor’s share of your blood: each parent is half, each grandparent a quarter, and so on back through the tree."));
+      "Every ancestor’s share of " + (name ? name + "’s" : "your") + " blood: each parent is half, each grandparent a quarter, and so on back through the tree."));
     originsBody.appendChild(header);
 
     // Stacked proportion bar.
@@ -1441,10 +1443,10 @@
     originsBody.appendChild(note);
   }
 
-  function openOrigins() {
+  function openOrigins(from, name) {
     if (!originsDialog || !DATA) return;
     originsLastFocused = document.activeElement;
-    buildOriginsPanel();
+    buildOriginsPanel(from, name);
     if (typeof originsDialog.showModal === "function") originsDialog.showModal();
     else originsDialog.setAttribute("open", "");
     var close = originsDialog.querySelector(".origins-close");
@@ -1453,7 +1455,7 @@
   }
   function closeOrigins() { if (originsDialog && originsDialog.open) originsDialog.close(); }
 
-  if (originsBtn) originsBtn.addEventListener("click", openOrigins);
+  if (originsBtn) originsBtn.addEventListener("click", function () { openOrigins(); });
   if (originsDialog) {
     var oClose = originsDialog.querySelector(".origins-close");
     if (oClose) oClose.addEventListener("click", closeOrigins);

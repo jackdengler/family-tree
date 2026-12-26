@@ -53,3 +53,11 @@ credited to. Open the page before grading anything "Documented".
 - [x] Stories view reads its text, people and sources from the encrypted family data
 - [x] Only stories about the starting person's relatives are shown
 - [x] Browser tests at 1280, 390, 360 and 320 pixels: all seven views, sources, person links, reload, lock
+
+## Filter by grandparent's line (26 December 2026)
+
+- [x] Menu beside the starting person: all lines, or one grandparent's line, read from the family data
+- [x] Applies to the tree, timeline, places, photos, stories, summary, research, search and Origins
+- [x] Head counts for all four lines match a separate calculation; everybody is in at least one line
+- [x] Timeline's Stories / All events switch moved to the bottom right with the other view controls
+- [x] Browser tests at 1280, 820, 390 and 360 pixels: no overlapping controls, reload, lock, no errors
