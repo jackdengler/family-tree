@@ -78,6 +78,12 @@ The **Photos** view shows pictures and clippings listed in the encrypted family 
 files are in `photos/`, encrypted with the same key as the scans, so the passcode opens them and
 nothing else is needed. The originals and the build script stay in the owner's private repository.
 
+## Stories
+
+The **Stories** view lists short true tales from `stories` in the encrypted family data, in the
+order given there. Each has a title, a date line, the text, the people it concerns and its sources.
+When another starting person is chosen, only stories about that person's relatives are shown.
+
 ## Privacy gate & encryption
 
 On load the site shows a full-screen **unlock gate** styled as an iPhone-style

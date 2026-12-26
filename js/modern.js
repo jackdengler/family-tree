@@ -1255,6 +1255,9 @@
     (p.spouses || []).forEach(function (s) { add(s.marriage); });
     var list = Object.keys(ids).filter(function (s) { return sources[s]; });
     if (!list.length) { c.appendChild(el("p", "m-muted", "No sources recorded for this person.")); return; }
+    c.appendChild(sourceList(list));
+  }
+  function sourceList(list) {
     function hasScans(id) { return (sources[id].scans || []).length > 0; }
     // Records with pictures first; otherwise the original order.
     list = list.filter(hasScans).concat(list.filter(function (id) { return !hasScans(id); }));
@@ -1268,7 +1271,7 @@
       if (s.detail) li.appendChild(el("p", "m-muted", s.detail));
       ul.appendChild(li);
     });
-    c.appendChild(ul);
+    return ul;
   }
 
   /* =================================================================
@@ -1609,9 +1612,41 @@
   }
 
   /* =================================================================
+     Stories — short true tales, in the order the family data lists them
+     ================================================================= */
+  function buildStories() {
+    var page = el("div", "m-page"), doc = el("article", "m-doc m-stories"), list = (DATA.stories || []).filter(function (s) { return s.people.some(exists); });
+    doc.appendChild(el("h1", null, "Stories"));
+    doc.appendChild(el("p", "m-doc-sub", list.length ? "The wildest true stories in the family, straight from the records" : "No stories yet"));
+    list.forEach(function (s) {
+      var sec = el("section");
+      if (s.when) sec.appendChild(el("p", "m-kicker", s.when));
+      sec.appendChild(el("h2", null, s.title));
+      sec.appendChild(el("p", null, s.text));
+      if (s.note) sec.appendChild(el("p", "m-doc-meta", s.note));
+      if (s.link === "probable") sec.appendChild(el("p", "m-doc-meta", "The family link is probable, not proven."));
+      var who = el("ul", "m-brief");
+      s.people.filter(exists).forEach(function (id) {
+        var li = el("li");
+        li.appendChild(btn("m-name", api.fullName(people[id]), function () { openPerson(id); }));
+        if (people[id].relation) li.appendChild(document.createTextNode(", " + people[id].relation));
+        who.appendChild(li);
+      });
+      sec.appendChild(who);
+      var from = el("details", "m-story-from");
+      from.appendChild(el("summary", null, "Where this comes from"));
+      from.appendChild(sourceList(s.sourceIds.filter(function (id) { return sources[id]; })));
+      sec.appendChild(from);
+      doc.appendChild(sec);
+    });
+    page.appendChild(doc);
+    ui.stage.appendChild(page);
+  }
+
+  /* =================================================================
      Shell
      ================================================================= */
-  var VIEWS = [["tree", "Tree"], ["timeline", "Timeline"], ["places", "Places"], ["photos", "Photos"], ["summary", "Summary"], ["research", "Research"]];
+  var VIEWS = [["tree", "Tree"], ["timeline", "Timeline"], ["places", "Places"], ["photos", "Photos"], ["stories", "Stories"], ["summary", "Summary"], ["research", "Research"]];
 
   function selectPill(iconName, label, onChange) {
     var wrap = el("label", "m-pill m-select");
@@ -1801,6 +1836,7 @@
     else if (view === "timeline") buildTimeline();
     else if (view === "places") buildPlaces();
     else if (view === "photos") buildPhotos();
+    else if (view === "stories") buildStories();
     else if (view === "research") buildResearch();
     else buildSummary();
   }

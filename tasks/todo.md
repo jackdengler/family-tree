@@ -46,3 +46,10 @@ credited to. Open the page before grading anything "Documented".
 - [x] Computed wording checked against all 369 hand-written blood relationships: 362 identical, 7 differ in style only
 - [x] Origins no longer guesses for a missing parent of the starting person
 - [x] Browser tests at desktop and phone size: all six views, search, reload, lock
+
+## Stories (26 December 2026)
+
+- [x] Read the original accounts before writing; tradition and probable family links are labelled
+- [x] Stories view reads its text, people and sources from the encrypted family data
+- [x] Only stories about the starting person's relatives are shown
+- [x] Browser tests at 1280, 390, 360 and 320 pixels: all seven views, sources, person links, reload, lock
