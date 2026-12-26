@@ -81,8 +81,11 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-b0 { --b: var(--m-b0); } .m-b1 { --b: var(--m-b1); } .m-b2 { --b: var(--m-b2); } .m-b3 { --b: var(--m-b3); }
 .m-seg { cursor: pointer; outline: none; }
 #modern .m-seg:focus-visible { outline: none; }
-.m-wedge { fill: var(--b); stroke: var(--m-bg); stroke-width: 1.2; transition: fill .15s; }
+.m-wedge { fill: var(--b); stroke: var(--m-bg); stroke-width: var(--gap, 1.2); transition: fill .15s; }
 .m-seg.is-uncertain .m-wedge { stroke-dasharray: 5 4; stroke: var(--m-muted); }
+.m-seg.is-thin .m-wedge { stroke: var(--b); stroke-width: 1.5px; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.m-blank { fill: var(--m-soft); stroke: var(--m-border); stroke-width: var(--gap, 1.2); pointer-events: none; }
+.m-blank.is-thin .m-divide { display: none; }
 .m-seg:hover .m-wedge { fill: color-mix(in srgb, var(--b) 84%, var(--m-ink)); }
 .m-seg.is-active .m-wedge { fill: color-mix(in srgb, var(--b) 62%, var(--m-ink)); fill-opacity: 1 !important; }
 .m-seg.is-active:not(.is-root) text { fill: var(--m-bg); }
@@ -281,8 +284,9 @@ html.ui-modern .origins-title { font: 400 1.9rem/1.2 "Newsreader", Georgia, seri
 
 /* ---------- Small screens ---------- */
 #modern.has-panel .m-tools { right: 440px; }
+@media (max-width: 1520px) { #modern.has-panel .m-tools { bottom: 68px; } }
 @media (max-width: 1279px) { #modern.has-panel .m-tools { display: none; } }
-@media (max-width: 960px) { .m-tools { bottom: 68px; } }
+@media (max-width: 1110px) { .m-tools { bottom: 68px; } }
 @media (max-width: 760px) {
   .m-brand { top: 12px; left: 12px; max-width: calc(100% - 76px); display: grid; grid-template-columns: auto minmax(0, auto); }
   .m-brand .m-select { min-width: 0; } .m-brand .m-select + .m-select { grid-column: 1 / -1; justify-self: start; } .m-top-right { top: 12px; right: 12px; }
@@ -292,7 +296,8 @@ html.ui-modern .origins-title { font: 400 1.9rem/1.2 "Newsreader", Georgia, seri
   #modern .m-nav { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
   #modern .m-nav { overflow-x: auto; scrollbar-width: none; }
   #modern .m-nav button { flex: 1 0 auto; padding: 0 3px; font-size: 12px; }
-  .m-tools { right: 12px; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom)); justify-content: flex-end; }
+  .m-tools { right: 12px; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom)); justify-content: flex-end; flex-wrap: wrap; }
+  #modern .m-tools .m-modes button, #modern .m-tools .m-select { padding: 0 9px; font-size: 12px; } #modern .m-tools .m-select { gap: 5px; }
   #modern .m-zoom { display: none; }  /* pinch instead */
   .m-panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 58%; border-radius: 22px 22px 0 0; animation-name: m-up; }
   .m-panel-body { padding: 28px 20px 32px; }

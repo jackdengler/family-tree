@@ -98,7 +98,7 @@
      sister or first cousin keeps only the people related to them, and words
      each relationship from their side.
      ================================================================= */
-  var START_STORE = "dengler-start", LINE_STORE = "dengler-line";
+  var START_STORE = "dengler-start", LINE_STORE = "dengler-line", BLANKS_STORE = "dengler-blanks";
   // Every ancestor of a person: how many steps up, and through which child.
   function climb(id) {
     var up = {}, queue = [id];
@@ -410,7 +410,7 @@
   function freeArea() {
     var w = ui.stage.clientWidth, h = ui.stage.clientHeight;
     var wide = w > 760, top = wide ? 64 : 112;
-    return { x: 0, y: top, w: panel && wide ? w - 440 : w, h: (panel && !wide ? h * 0.42 : h - (w > 960 ? 76 : 124)) - top };
+    return { x: 0, y: top, w: panel && wide ? w - 440 : w, h: (panel && !wide ? h * 0.42 : h - (w > 1110 ? 76 : 124)) - top };
   }
 
   /* =================================================================
@@ -418,6 +418,9 @@
      ================================================================= */
   var fan = null;
   var ROOT_R = 92, SPREAD = 210;             // degrees covered by the fan
+  // Two layouts: known people only, or every place in the pedigree at an equal
+  // size with missing people left blank.
+  var blanks = false;
   function ringOuter(g) { return g === 0 ? ROOT_R : ROOT_R + Math.min(g, 2) * 74 + Math.max(0, g - 2) * 128; }
   function polar(r, deg) {
     var a = (deg - 90) * Math.PI / 180;
@@ -444,7 +447,7 @@
           if (!pid) return;
           var b = gen === 0 ? k * 2 : gen === 1 ? branch + k : branch;
           var c = node(pid, gen + 1, b, line.concat(id));
-          if (c) { c.child = n; n.kids.push(c); }
+          if (c) { c.child = n; c.side = k; n.kids.push(c); }
         });
         if (n.kids.length) n.leaves = n.kids.reduce(function (s, c) { return s + c.leaves; }, 0);
       }
@@ -452,6 +455,21 @@
     }
     var top = node(DATA.root, 0, -1, []);
     top.deepest = deepest;
+    top.base = 0;
+    if (blanks) {
+      // With one grandparent's line chosen, the grid starts at that grandparent:
+      // the other lines are hidden, not missing.
+      for (var t = top; line && t; t = t.kids.length === 1 ? t.kids[0] : null) if (t.id === line) { top.base = t.gen; break; }
+      (function place(n, a0, a1) {
+        n.a0 = a0; n.a1 = a1;
+        var mid = (a0 + a1) / 2;
+        n.kids.forEach(function (c) {
+          if (n.gen < top.base) place(c, a0, a1);
+          else place(c, c.side ? mid : a0, c.side ? a1 : mid);
+        });
+      })(top, -SPREAD / 2, SPREAD / 2);
+      return top;
+    }
     // Angle follows how much is known: a line with more branches gets more
     // room, so names stay readable even when some lines run very deep.
     (function spread(n, a0, a1) {
@@ -481,7 +499,7 @@
     ui.stage.appendChild(host);
 
     fan = { host: host, svg: s, g: g, tip: tip, gens: 99, segs: {}, nodes: [], bounds: null };
-    fan.pz = panZoom(host, {
+    fan.limits = {
       min: function () { return fitView().k * 0.6; },
       max: 6,
       bounds: function () { return fan.bounds; },
@@ -490,9 +508,11 @@
         s.classList.toggle("is-far", v.k < 0.3);
         fan.tip.hidden = true;
         showZoom(v.k);
+        thinRings(v.k);
       }
-    });
-    drawFan();
+    };
+    fan.pz = panZoom(host, fan.limits);
+    setGenerations(openingGenerations());
 
     host.addEventListener("pointermove", function (e) {
       var seg = e.target.closest && e.target.closest(".m-seg");
@@ -513,24 +533,66 @@
   function drawFan() {
     var top = pedigree(fan.gens), g = fan.g;
     g.textContent = "";
-    fan.segs = {}; fan.nodes = []; fan.top = top;
+    fan.segs = {}; fan.nodes = []; fan.top = top; fan.rings = []; fan.smallest = 14;
     var defs = svg("defs"), b = { x0: -ROOT_R, x1: ROOT_R, y0: -ROOT_R, y1: ROOT_R };
     g.appendChild(defs);
+    function reach(gen, a0, a1, steps) {
+      for (var i = 0; i <= steps; i++) {
+        var q = polar(ringOuter(gen), a0 + (a1 - a0) * i / steps);
+        b.x0 = Math.min(b.x0, q[0]); b.x1 = Math.max(b.x1, q[0]);
+        b.y0 = Math.min(b.y0, q[1]); b.y1 = Math.max(b.y1, q[1]);
+      }
+    }
+    if (blanks) {
+      for (var r = top.base + 1; r <= top.deepest; r++) drawBlanks(r, Math.pow(2, r - top.base), g);
+      if (top.deepest) reach(top.deepest, -SPREAD / 2, SPREAD / 2, 14);
+    }
     (function draw(n) {
       drawSegment(n, g, defs);
       fan.nodes.push(n);
       (fan.segs[n.id] || (fan.segs[n.id] = [])).push(n);
-      if (n.gen) for (var i = 0; i <= 8; i++) {
-        var q = polar(ringOuter(n.gen), n.a0 + (n.a1 - n.a0) * i / 8);
-        b.x0 = Math.min(b.x0, q[0]); b.x1 = Math.max(b.x1, q[0]);
-        b.y0 = Math.min(b.y0, q[1]); b.y1 = Math.max(b.y1, q[1]);
-      }
+      if (n.gen) reach(n.gen, n.a0, n.a1, 8);
       n.kids.forEach(draw);
     })(top);
     fan.bounds = b;
+    // Equal places get very narrow far out, so allow enough zoom to read them.
+    fan.limits.max = blanks ? Math.max(6, 14 / fan.smallest) : 6;
     top.el.setAttribute("tabindex", "0");
     highlight();
   }
+
+  // One generation of equal, empty places. Known people are drawn on top.
+  function drawBlanks(gen, places, g) {
+    var r0 = ringOuter(gen - 1), r1 = ringOuter(gen), step = SPREAD / places;
+    var arc = step * Math.PI / 180 * (r0 + r1) / 2, ring = svg("g", { "aria-hidden": "true" }, "m-blank");
+    ring.style.setProperty("--gap", Math.min(1.2, arc * 0.12).toFixed(3));
+    ring.appendChild(svg("path", { d: wedge(r0, r1, -SPREAD / 2, SPREAD / 2) }));
+    // Dividers go in short runs so the browser can skip those off screen.
+    for (var i = 1; i < places; i += 64) {
+      var d = "";
+      for (var j = i; j < Math.min(places, i + 64); j++) {
+        var a = -SPREAD / 2 + step * j;
+        d += "M" + polar(r0, a).map(fixed) + "L" + polar(r1, a).map(fixed);
+      }
+      ring.appendChild(svg("path", { d: d }, "m-divide"));
+    }
+    g.appendChild(ring);
+    fan.rings.push({ gen: gen, arc: arc, el: ring, thin: null });
+  }
+  function fixed(x) { return x.toFixed(3); }
+  // Places too narrow to tell apart on screen lose their dividers, and the
+  // people in them become fine lines that stay visible.
+  function thinRings(k) {
+    fan.rings.forEach(function (ring) {
+      var thin = ring.arc * k < 3;
+      if (thin === ring.thin) return;
+      ring.thin = thin;
+      ring.el.classList.toggle("is-thin", thin);
+      fan.nodes.forEach(function (n) { if (n.gen === ring.gen) n.el.classList.toggle("is-thin", thin); });
+    });
+  }
+  // How far to zoom in for one person: at least `k`, and enough to read them.
+  function readable(n, k) { return blanks && n.size ? Math.max(k, 13 / n.size) : k; }
 
   function drawSegment(n, g, defs) {
     var p = people[n.id];
@@ -555,6 +617,7 @@
     seg.appendChild(path);
 
     var arc = (n.a1 - n.a0) * Math.PI / 180 * (r0 + r1) / 2;
+    if (blanks) path.style.setProperty("--gap", Math.min(1.2, arc * 0.12).toFixed(3));
     if (n.gen <= 2) {
       var first = (p.name && p.name.first) || shortName(p);
       var size = fitFont(first, arc - 16, 25), r = (r0 + r1) / 2 - size * 0.3, id = "m-arc-" + fan.nodes.length;
@@ -570,10 +633,14 @@
     var place = "translate(" + c[0].toFixed(2) + " " + c[1].toFixed(2) + ") rotate(" + rot.toFixed(2) + ")";
     var fs = Math.min(fitFont(name, r1 - r0 - 12, 15), arc * 0.62);
     var two = arc > fs * 2.5;
+    n.size = fs;
+    fan.smallest = Math.min(fan.smallest, fs);
     text(seg, name, "m-t-name", place + (two ? " translate(0 " + (-fs * 0.42) + ")" : ""), fs);
     if (two) text(seg, lifespan(p), "m-t-dates", place + " translate(0 " + (fs * 0.72) + ")", Math.min(9.5, fs * 0.72));
   }
   function text(parent, str, cls, transform, size) {
+    // Browsers handle type below one unit badly, so draw it large and shrink it.
+    if (size < 1) { transform += " scale(0.05)"; size *= 20; }
     var t = svg("text", { transform: transform, "font-size": size.toFixed(2) }, cls);
     t.textContent = str;
     parent.appendChild(t);
@@ -596,7 +663,7 @@
     if (!n && ancestors[id]) { setGenerations(99); n = fan.segs[id] && fan.segs[id][0]; }
     if (!n) return;
     var c = n.gen ? polar((ringOuter(n.gen - 1) + ringOuter(n.gen)) / 2, (n.a0 + n.a1) / 2) : [0, 0];
-    var a = freeArea(), k = Math.min(2, Math.max(fan.pz.get().k, n.gen > 2 ? 1.35 : 0.9));
+    var a = freeArea(), k = readable(n, Math.min(2, Math.max(fan.pz.get().k, n.gen > 2 ? 1.35 : 0.9)));
     fan.pz.to({ k: k, x: a.x + a.w / 2 - c[0] * k, y: a.y + a.h / 2 - c[1] * k });
   }
   function setGenerations(n) {
@@ -604,6 +671,15 @@
     if (ui.gens) ui.gens.value = String(n);
     drawFan();
   }
+  function showBlanks(on) {
+    blanks = on;
+    remember(BLANKS_STORE, on ? "1" : "");
+    Array.prototype.forEach.call(ui.layout.children, function (b, i) { b.setAttribute("aria-pressed", !!i === on ? "true" : "false"); });
+    setGenerations(openingGenerations());
+    fan.pz.set(fitView());
+  }
+  // Equal places get tiny far out, so that layout opens on eight generations.
+  function openingGenerations() { return blanks && maxGeneration() > 7 ? 7 : 99; }
   // Up = older generation, down = towards the root, left/right = same ring.
   function fanKeys(e) {
     var seg = e.target.closest(".m-seg");
@@ -622,7 +698,7 @@
     next.el.setAttribute("tabindex", "0");
     next.el.focus({ preventScroll: true });
     var c = next.gen ? polar((ringOuter(next.gen - 1) + ringOuter(next.gen)) / 2, (next.a0 + next.a1) / 2) : [0, 0];
-    var a = freeArea(), k = Math.max(fan.pz.get().k, 0.8);
+    var a = freeArea(), k = readable(next, Math.max(fan.pz.get().k, 0.8));
     fan.pz.to({ k: k, x: a.x + a.w / 2 - c[0] * k, y: a.y + a.h / 2 - c[1] * k });
   }
 
@@ -1802,6 +1878,17 @@
     // Bottom right: controls for the current view
     var tools = el("div", "m-tools");
     tools.appendChild(ui.modes);
+    ui.layout = el("div", "m-pill m-modes");
+    ui.layout.setAttribute("data-for", "tree");
+    ui.layout.setAttribute("role", "group");
+    ui.layout.setAttribute("aria-label", "Tree layout");
+    [["", "Compact", "Known people only"], ["1", "Blanks", "Every place the same size, with missing people left blank"]].forEach(function (d) {
+      var b = btn(null, d[1], function () { showBlanks(!!d[0]); });
+      b.title = d[2];
+      b.setAttribute("aria-pressed", blanks === !!d[0] ? "true" : "false");
+      ui.layout.appendChild(b);
+    });
+    tools.appendChild(ui.layout);
     var gen = selectPill("layers", "Generations shown", function (v) { setGenerations(+v); fan.pz.to(fitView()); });
     ui.gens = gen.select;
     var deepest = maxGeneration();
@@ -1887,7 +1974,7 @@
     Array.prototype.forEach.call(ui.modes.children, function (b) {
       b.setAttribute("aria-pressed", b.getAttribute("data-mode") === timelineMode ? "true" : "false");
     });
-    if (view === "tree") { ui.gens.value = "99"; buildFan(); fan.pz.set(fitView()); }
+    if (view === "tree") { buildFan(); fan.pz.set(fitView()); }
     else if (view === "timeline") buildTimeline();
     else if (view === "places") buildPlaces();
     else if (view === "photos") buildPhotos();
@@ -1919,7 +2006,7 @@
     show: function () {
       active = true;
       root.hidden = false;
-      if (!ui.stage) { DATA.root = savedStart(); line = recall(LINE_STORE); scopePeople(); derive(); buildShell(); setView("tree"); }
+      if (!ui.stage) { DATA.root = savedStart(); line = recall(LINE_STORE); blanks = !!recall(BLANKS_STORE); scopePeople(); derive(); buildShell(); setView("tree"); }
       else if (view === "tree") fan.pz.set(fitView());
       else if (view === "places" && map) paintMap();
     },
