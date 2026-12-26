@@ -186,7 +186,7 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-doc { max-width: 620px; margin: 0 auto; font: 400 18px/1.6 var(--m-serif); }
 .m-doc h1 { font-size: clamp(38px, 7vw, 60px) !important; text-align: center; letter-spacing: -.035em !important; }
 .m-doc-sub, .m-kicker { font-style: italic; text-align: center; color: var(--m-accent); }
-.m-doc-sub { margin-top: 10px !important; }
+.m-doc-sub { margin-top: 10px !important; text-wrap: balance; }
 .m-lede { margin: 36px 0 0 !important; }
 .m-chapter { padding-top: 72px; scroll-margin-top: 20px; }
 .m-chapter h2 { font-size: 31px; text-align: center; margin-bottom: 20px !important; }
@@ -226,6 +226,12 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-grade.is-lead { background: none; outline: 1px dashed var(--m-muted); }
 
 /* ---------- Photos ---------- */
+.m-stories section { padding-top: 60px; }
+.m-stories h2 { font-size: 29px; text-align: center; margin-bottom: 16px !important; }
+#modern .m-stories p.m-doc-meta { margin: 10px 0 0 !important; }
+.m-stories .m-brief { font: 14px/1.5 var(--m-sans); }
+.m-story-from { margin-top: 8px; font: 13px/1.6 var(--m-sans); }
+.m-story-from summary { cursor: pointer; color: var(--m-accent); padding: 6px 0; }
 .m-photos { max-width: 1040px; margin: 0 auto; }
 .m-photos h1 { font-size: clamp(38px, 7vw, 54px); margin-bottom: 28px !important; }
 .m-photos h2 { font-size: 25px; margin: 40px 0 20px !important; }
@@ -277,12 +283,13 @@ html.ui-modern .origins-title { font: 400 1.9rem/1.2 "Newsreader", Georgia, seri
 #modern.has-panel .m-tools { right: 440px; }
 @media (max-width: 1279px) { #modern.has-panel .m-tools { display: none; } }
 @media (max-width: 760px) {
-  .m-brand { top: 12px; left: 12px; } .m-top-right { top: 12px; right: 12px; }
+  .m-brand { top: 12px; left: 12px; max-width: calc(100% - 76px); } .m-brand .m-select { min-width: 0; } .m-top-right { top: 12px; right: 12px; }
   .m-top-right kbd { display: none; }
   .m-top-right .m-pill span { display: none; }
   #modern .m-top-right .m-pill { width: 44px; padding: 0; }
   #modern .m-nav { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
-  #modern .m-nav button { flex: 1; padding: 0 6px; }
+  #modern .m-nav { overflow-x: auto; scrollbar-width: none; }
+  #modern .m-nav button { flex: 1 0 auto; padding: 0 3px; font-size: 12px; }
   .m-tools { right: 12px; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom)); justify-content: flex-end; }
   #modern .m-zoom { display: none; }  /* pinch instead */
   #modern .m-modes { top: 64px; }
