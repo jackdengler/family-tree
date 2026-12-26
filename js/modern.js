@@ -8,7 +8,8 @@
   var root = document.getElementById("modern");
   var api = null, DATA = null, sources = {};
   var everyone = {}, home = null;   // the whole archive, and the person it was written for
-  var people = {};          // the part of it related to the starting person (DATA.root)
+  var people = {};          // the part of it on screen: relatives of the starting person (DATA.root), in the chosen line
+  var lines = [], line = null;   // the starting person's grandparents, and the one whose line is shown (null: all)
   var kids = {};            // personId -> child ids
   var branchOf = {};        // personId -> 0..3 (grandparent line), or -1
   var ancestors = {};       // direct-line ids
@@ -72,6 +73,8 @@
     return [n.first, n.last].filter(Boolean).join(" ") || "Unknown";
   }
   function birthSurname(p) { var n = p.name || {}; return n.maidenName || n.last || ""; }
+  function birthName(p) { return [(p.name || {}).first, birthSurname(p)].filter(Boolean).join(" "); }
+  function possessive(name) { return name + (/s$/.test(name) ? "’" : "’s"); }
   function initials(p) {
     var n = p.name || {};
     return ((n.first || "?").charAt(0) + (n.last || "").charAt(0)).toUpperCase();
@@ -95,7 +98,7 @@
      sister or first cousin keeps only the people related to them, and words
      each relationship from their side.
      ================================================================= */
-  var START_STORE = "dengler-start";
+  var START_STORE = "dengler-start", LINE_STORE = "dengler-line";
   // Every ancestor of a person: how many steps up, and through which child.
   function climb(id) {
     var up = {}, queue = [id];
@@ -139,7 +142,30 @@
       (gap ? " " + (["", "once", "twice", "three times", "four times", "five times"][gap] || gap + " times") + " removed" : "");
   }
   function scopePeople() {
-    if (DATA.root === home) { people = everyone; return; }
+    if (DATA.root === home) people = everyone;
+    else scopeToStart();
+    lines = [];
+    parentSlots(people[DATA.root]).forEach(function (pid) {
+      if (pid) lines = lines.concat(parentSlots(people[pid]).filter(Boolean));
+    });
+    if (lines.length < 2 || lines.indexOf(line) === -1) line = null;
+    if (line) scopeToLine();
+  }
+  // One grandparent's side: everybody who shares an ancestor with them, plus the
+  // people those relatives married. The other grandparents' lines are left out.
+  function scopeToLine() {
+    var all = people, mine = climb(DATA.root), theirs = climb(line);
+    people = {};
+    Object.keys(all).forEach(function (id) {
+      if (Object.keys(climb(id)).some(function (a) { return theirs[a]; })) people[id] = all[id];
+    });
+    Object.keys(people).forEach(function (id) {
+      (people[id].spouses || []).forEach(function (sp) {
+        if (all[sp.personId] && !mine[sp.personId]) people[sp.personId] = all[sp.personId];
+      });
+    });
+  }
+  function scopeToStart() {
     var mine = climb(DATA.root);
     people = {};
     function add(id, relation) { people[id] = Object.assign({}, everyone[id], { relation: relation }); }
@@ -166,17 +192,25 @@
     });
     return [["", [home]], ["Brothers and sisters", siblings], ["First cousins", cousins]];
   }
+  function recall(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+  function remember(key, value) { try { window.localStorage.setItem(key, value || ""); } catch (e) {} }
   function savedStart() {
-    var id = null;
-    try { id = window.localStorage.getItem(START_STORE); } catch (e) {}
+    var id = recall(START_STORE);
     return startGroups().some(function (g) { return g[1].indexOf(id) !== -1; }) ? id : home;
   }
   function startFrom(id) {
-    try { window.localStorage.setItem(START_STORE, id); } catch (e) {}
-    clearScreen();
     DATA.root = id;
+    redraw("start");
+  }
+  function showLine(id) {
+    line = id;
+    redraw("line");
+  }
+  function redraw(menu) {
+    clearScreen();
     scopePeople(); derive(); buildShell(); setView(view);
-    ui.start.focus();
+    remember(START_STORE, DATA.root); remember(LINE_STORE, line);
+    ui[menu].focus();
   }
 
   /* =================================================================
@@ -375,8 +409,8 @@
   // Part of the stage not covered by the open side panel or the control bars.
   function freeArea() {
     var w = ui.stage.clientWidth, h = ui.stage.clientHeight;
-    var wide = w > 760;
-    return { x: 0, y: 64, w: panel && wide ? w - 440 : w, h: (panel && !wide ? h * 0.42 : h - (wide ? 76 : 124)) - 64 };
+    var wide = w > 760, top = wide ? 64 : 112;
+    return { x: 0, y: top, w: panel && wide ? w - 440 : w, h: (panel && !wide ? h * 0.42 : h - (w > 960 ? 76 : 124)) - top };
   }
 
   /* =================================================================
@@ -870,12 +904,12 @@
     var doc = el("article", "m-doc");
     var rail = el("nav", "m-rail");
     rail.setAttribute("aria-label", "Chapters");
-    var whose = shortName(people[DATA.root]), title = DATA.root !== home ? whose + (/s$/.test(whose) ? "’" : "’s") + " Family" : (DATA.meta && DATA.meta.title) || "The Family";
+    var title = line ? possessive(birthName(people[line])) + " Line" : DATA.root !== home ? possessive(shortName(people[DATA.root])) + " Family" : (DATA.meta && DATA.meta.title) || "The Family";
     doc.appendChild(el("h1", null, title));
     if (DATA.meta && DATA.meta.subtitle) doc.appendChild(el("p", "m-doc-sub", DATA.meta.subtitle));
 
     var direct = Object.keys(ancestors), years = events.map(function (e) { return e.year; }).filter(function (y) { return y != null; });
-    var gens = maxGeneration(), intro = "This archive holds " + plural(Object.keys(people).length, "person", "people") + " across " +
+    var gens = maxGeneration(), intro = (line ? "This line holds " : "This archive holds ") + plural(Object.keys(people).length, "person", "people") + " across " +
       plural(gens + 1, "generation") + ", " + (direct.length - 1).toLocaleString() + " of them direct ancestors of " + shortName(people[DATA.root]) + ".";
     if (years.length) intro += " The earliest recorded date is " + Math.min.apply(null, years) + ".";
     doc.appendChild(el("p", "m-lede", intro));
@@ -927,10 +961,10 @@
     parents.forEach(function (pid) {
       var grand = parentSlots(people[pid]).filter(Boolean);
       grand.forEach(function (gid) {
-        var line = Object.keys(ancestors).filter(function (id) {
+        var members = Object.keys(ancestors).filter(function (id) {
           return near.indexOf(id) === -1 && branchOf[id] === branchOf[gid];
         });
-        chapter("The " + (birthSurname(people[gid]) || shortName(people[gid])) + " line", line);
+        chapter("The " + (birthSurname(people[gid]) || shortName(people[gid])) + " line", members);
       });
     });
     chapter("Closer to home", near.slice());
@@ -995,23 +1029,24 @@
     doc.appendChild(el("h1", null, "Research"));
 
     // Walk every pedigree slot so shared ancestors count once per path.
-    var filled = [], ends = {};
-    (function walk(id, gen, line) {
-      if (line.indexOf(id) !== -1) return;
+    // A single line is counted from its grandparent, two generations up.
+    var filled = [], ends = {}, first = line ? 2 : 0, whole = line ? "this line" : "the family";
+    (function walk(id, gen, path) {
+      if (path.indexOf(id) !== -1) return;
       filled[gen] = (filled[gen] || 0) + 1;
       var ps = (people[id].parents || []).filter(exists).slice(0, 2);
       if (ps.length < 2) {
         var e = ends[id] || (ends[id] = { id: id, share: 0, missing: 2 - ps.length });
-        e.share += Math.pow(0.5, gen) * (2 - ps.length) / 2;
+        e.share += Math.pow(0.5, gen - first) * (2 - ps.length) / 2;
       }
-      ps.forEach(function (p) { walk(p, gen + 1, line.concat(id)); });
-    })(DATA.root, 0, []);
+      ps.forEach(function (p) { walk(p, gen + 1, path.concat(id)); });
+    })(line || DATA.root, first, []);
 
     var sec = el("section");
     sec.appendChild(el("h2", null, "How complete each generation is"));
     var table = el("ul", "m-cover");
-    filled.slice(1).forEach(function (n, i) {
-      var g = i + 1, of = Math.pow(2, g), li = el("li"), bar = el("span", "m-cover-bar"), fill = el("span");
+    filled.slice(first + 1).forEach(function (n, i) {
+      var g = first + 1 + i, of = Math.pow(2, i + 1), li = el("li"), bar = el("span", "m-cover-bar"), fill = el("span");
       fill.style.width = Math.max(0.5, n / of * 100) + "%";
       bar.appendChild(fill);
       li.appendChild(el("span", null, genName(g)));
@@ -1026,7 +1061,7 @@
       .sort(function (a, b) { return b.share - a.share; });
     sec = el("section");
     sec.appendChild(el("h2", null, "Where the lines stop"));
-    sec.appendChild(el("p", "m-muted", "Ancestors with a parent still missing, starting with those who account for the largest share of the family."));
+    sec.appendChild(el("p", "m-muted", "Ancestors with a parent still missing, starting with those who account for the largest share of " + whole + "."));
     var shown = 12, ol = el("ol", "m-walls");
     function render() {
       ol.textContent = "";
@@ -1034,7 +1069,7 @@
         var p = people[e.id], li = el("li"), pct = e.share * 100;
         li.appendChild(personRow(e.id));
         li.appendChild(el("p", "m-wall-note", (e.missing === 2 ? "Both parents unknown" : "One parent unknown") + " · " +
-          (pct >= 0.1 ? pct.toFixed(1) : "under 0.1") + "% of the family"));
+          (pct >= 0.1 ? pct.toFixed(1) : "under 0.1") + "% of " + whole));
         if ((p.uncertainties || []).length) {
           var d = el("details"), s = el("summary", null, plural(p.uncertainties.length, "open question"));
           d.appendChild(s);
@@ -1230,7 +1265,9 @@
       c.appendChild(el("h3", null, g[0]));
       g[1].forEach(function (id) { c.appendChild(personRow(id)); });
     });
-    if (!any) c.appendChild(el("p", "m-muted", "No relatives recorded."));
+    var hidden = line && (p.parents || []).concat((p.spouses || []).map(function (s) { return s.personId; })).some(function (id) { return everyone[id] && !exists(id); });
+    if (hidden) c.appendChild(el("p", "m-muted", "Relatives outside this line are hidden."));
+    else if (!any) c.appendChild(el("p", "m-muted", "No relatives recorded."));
     var heritage = api.buildHeritageSection(p);
     if (heritage) c.appendChild(heritage);
     if (!ancestors[p.id] || p.id === DATA.root) return;
@@ -1608,7 +1645,7 @@
       g[1].forEach(function (i) { grid.appendChild(card(i)); });
       doc.appendChild(grid);
     });
-    if (!list.length) doc.appendChild(el("p", "m-muted", "No photos yet."));
+    if (!list.length) doc.appendChild(el("p", "m-muted", line ? "No photos in this line yet." : "No photos yet."));
   }
 
   /* =================================================================
@@ -1676,7 +1713,7 @@
     menu.id = "m-menu";
     menu.hidden = true;
     menu.appendChild(el("p", "m-muted", (DATA.meta && DATA.meta.title) || ""));
-    (api.showClassic ? [["Classic version", api.showClassic]] : []).concat([["Origins", api.openOrigins], ["Light / dark", function () { api.toggleTheme(); if (map && view === "places") paintMap(); }], ["Lock archive", api.lock]])
+    (api.showClassic ? [["Classic version", api.showClassic]] : []).concat([["Origins", function () { api.openOrigins(line, line && birthName(people[line])); }], ["Light / dark", function () { api.toggleTheme(); if (map && view === "places") paintMap(); }], ["Lock archive", api.lock]])
       .forEach(function (m) { menu.appendChild(btn(null, m[0], function () { toggleMenu(false); m[1](); })); });
     brand.appendChild(bb);
     brand.appendChild(menu);
@@ -1697,6 +1734,24 @@
     ui.start.value = DATA.root;
     listen(ui.start, "pointerdown", function () { toggleMenu(false); });
     brand.appendChild(from.wrap);
+
+    // And which grandparent's line
+    if (lines.length > 1) {
+      var side = selectPill("path", "Line shown", showLine), group = el("optgroup"), all = el("option", null, "All lines");
+      ui.line = side.select;
+      all.value = "";
+      group.label = "Grandparents’ lines";
+      lines.forEach(function (id) {
+        var opt = el("option", null, birthName(everyone[id]));
+        opt.value = id;
+        group.appendChild(opt);
+      });
+      ui.line.appendChild(all);
+      ui.line.appendChild(group);
+      ui.line.value = line || "";
+      listen(ui.line, "pointerdown", function () { toggleMenu(false); });
+      brand.appendChild(side.wrap);
+    }
     root.appendChild(brand);
     function toggleMenu(open) {
       open = open == null ? menu.hidden : open;
@@ -1706,8 +1761,9 @@
     ui.closeMenu = function () { if (menu.hidden) return false; toggleMenu(false); bb.focus(); return true; };
     listen(document, "pointerdown", function (e) { if (!brand.contains(e.target)) toggleMenu(false); });
 
-    // Top middle: timeline mode
+    // Timeline mode, shown with the other controls for the current view
     ui.modes = el("div", "m-pill m-modes");
+    ui.modes.setAttribute("data-for", "timeline");
     ui.modes.setAttribute("role", "group");
     ui.modes.setAttribute("aria-label", "Timeline contents");
     [["stories", "Stories"], ["events", "All events"]].forEach(function (d) {
@@ -1715,7 +1771,6 @@
       b.setAttribute("data-mode", d[0]);
       ui.modes.appendChild(b);
     });
-    root.appendChild(ui.modes);
 
     // Top right: switch design + search
     var tr = el("div", "m-top-right");
@@ -1746,6 +1801,7 @@
 
     // Bottom right: controls for the current view
     var tools = el("div", "m-tools");
+    tools.appendChild(ui.modes);
     var gen = selectPill("layers", "Generations shown", function (v) { setGenerations(+v); fan.pz.to(fitView()); });
     ui.gens = gen.select;
     var deepest = maxGeneration();
@@ -1828,7 +1884,6 @@
     Array.prototype.forEach.call(ui.tools.children, function (t) {
       t.hidden = t === ui.missing || t.getAttribute("data-for").split(" ").indexOf(view) === -1;
     });
-    ui.modes.hidden = view !== "timeline";
     Array.prototype.forEach.call(ui.modes.children, function (b) {
       b.setAttribute("aria-pressed", b.getAttribute("data-mode") === timelineMode ? "true" : "false");
     });
@@ -1864,7 +1919,7 @@
     show: function () {
       active = true;
       root.hidden = false;
-      if (!ui.stage) { DATA.root = savedStart(); scopePeople(); derive(); buildShell(); setView("tree"); }
+      if (!ui.stage) { DATA.root = savedStart(); line = recall(LINE_STORE); scopePeople(); derive(); buildShell(); setView("tree"); }
       else if (view === "tree") fan.pz.set(fitView());
       else if (view === "places" && map) paintMap();
     },
@@ -1877,7 +1932,7 @@
       root.hidden = true;
       active = false;
       api = DATA = home = null;
-      everyone = {}; people = {}; sources = {}; kids = {}; branchOf = {}; ancestors = {}; events = []; ui = {};
+      everyone = {}; people = {}; sources = {}; kids = {}; branchOf = {}; ancestors = {}; events = []; ui = {}; lines = []; line = null;
       view = "tree"; timelineMode = "stories";
     }
   };

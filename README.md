@@ -78,6 +78,13 @@ The **Photos** view shows pictures and clippings listed in the encrypted family 
 files are in `photos/`, encrypted with the same key as the scans, so the passcode opens them and
 nothing else is needed. The originals and the build script stay in the owner's private repository.
 
+## Grandparents' lines
+
+A second menu narrows every view to one grandparent's side of the starting person's family: anyone
+who shares an ancestor with that grandparent, and the people those relatives married. The other
+grandparents' lines are left out. Research counts and the Origins panel are worked out from that
+grandparent. The choice is remembered on the device.
+
 ## Stories
 
 The **Stories** view lists short true tales from `stories` in the encrypted family data, in the

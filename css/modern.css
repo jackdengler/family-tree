@@ -43,7 +43,8 @@ html.ui-modern .page-frame { visibility: hidden; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px;
   border-radius: 22px; background: var(--m-card); box-shadow: var(--m-shadow); font-size: 13px; font-weight: 500; white-space: nowrap;
 }
-.m-brand { position: absolute; z-index: 5; top: 16px; left: 16px; display: flex; gap: 8px; }
+.m-brand { position: absolute; z-index: 5; top: 16px; left: 16px; display: flex; gap: 8px; pointer-events: none; }
+.m-brand > * { pointer-events: auto; }
 #modern .m-brand-btn { font: italic 400 20px/1 var(--m-serif); letter-spacing: -.03em; }
 .m-menu { position: absolute; top: 52px; left: 0; min-width: 200px; padding: 8px; border-radius: 16px; background: var(--m-card); box-shadow: var(--m-shadow); }
 .m-menu p { padding: 6px 12px 8px !important; }
@@ -52,7 +53,6 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-top-right { position: absolute; z-index: 4; top: 16px; right: 16px; display: flex; gap: 8px; }
 .m-top-right kbd { font: 11px var(--m-sans); color: var(--m-muted); }
 #modern .m-modes, #modern .m-nav { padding: 0 4px; gap: 0; }
-#modern .m-modes { position: absolute; z-index: 4; top: 16px; left: 50%; transform: translateX(-50%); }
 #modern .m-nav { position: absolute; z-index: 4; bottom: 16px; left: 16px; }
 #modern .m-modes button, #modern .m-nav button { height: 36px; padding: 0 14px; border-radius: 18px; transition: background .15s; }
 #modern .m-modes button:hover, #modern .m-nav button:hover { background: color-mix(in srgb, var(--m-soft) 60%, transparent); }
@@ -282,8 +282,10 @@ html.ui-modern .origins-title { font: 400 1.9rem/1.2 "Newsreader", Georgia, seri
 /* ---------- Small screens ---------- */
 #modern.has-panel .m-tools { right: 440px; }
 @media (max-width: 1279px) { #modern.has-panel .m-tools { display: none; } }
+@media (max-width: 960px) { .m-tools { bottom: 68px; } }
 @media (max-width: 760px) {
-  .m-brand { top: 12px; left: 12px; max-width: calc(100% - 76px); } .m-brand .m-select { min-width: 0; } .m-top-right { top: 12px; right: 12px; }
+  .m-brand { top: 12px; left: 12px; max-width: calc(100% - 76px); display: grid; grid-template-columns: auto minmax(0, auto); }
+  .m-brand .m-select { min-width: 0; } .m-brand .m-select + .m-select { grid-column: 1 / -1; justify-self: start; } .m-top-right { top: 12px; right: 12px; }
   .m-top-right kbd { display: none; }
   .m-top-right .m-pill span { display: none; }
   #modern .m-top-right .m-pill { width: 44px; padding: 0; }
@@ -292,7 +294,6 @@ html.ui-modern .origins-title { font: 400 1.9rem/1.2 "Newsreader", Georgia, seri
   #modern .m-nav button { flex: 1 0 auto; padding: 0 3px; font-size: 12px; }
   .m-tools { right: 12px; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom)); justify-content: flex-end; }
   #modern .m-zoom { display: none; }  /* pinch instead */
-  #modern .m-modes { top: 64px; }
   .m-panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 58%; border-radius: 22px 22px 0 0; animation-name: m-up; }
   .m-panel-body { padding: 28px 20px 32px; }
   .m-person-head, .m-place-head { padding-right: 36px; }
@@ -305,7 +306,7 @@ html.ui-modern .origins-title { font: 400 1.9rem/1.2 "Newsreader", Georgia, seri
   .m-cover li { grid-template-columns: 1fr 84px; gap: 4px 10px; }
   .m-cover-bar { grid-row: 2; grid-column: 1 / -1; }
   .m-doc { font-size: 17px; }
-  .m-credit { bottom: auto; top: 62px; }
+  .m-credit { bottom: auto; top: 112px; }
 }
 @keyframes m-up { from { transform: translateY(40px); opacity: 0; } }
 
