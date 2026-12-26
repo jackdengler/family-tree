@@ -32,3 +32,9 @@ credited to. Open the page before grading anything "Documented".
 - [x] Photos view, loaded with a GitHub token; no picture is published with the site
 - [x] Browser tests: connect, bad token, open, full page, person link, lock, phone
 - [ ] Owner: merge both branches, then connect once with a token
+
+## Photos open with the passcode (26 December 2026)
+
+- [x] Photos and clippings are encrypted files in `photos/`, opened with the passcode. The GitHub token step is gone and any saved token is erased.
+- [x] Family data merged from two work streams and refreshed.
+- [x] Checked in a browser at desktop and phone size: all pictures open, no errors, no calls to GitHub.

@@ -239,10 +239,6 @@ html.ui-modern .page-frame { visibility: hidden; }
 .m-photo-open.is-missing img { opacity: .4; }
 .m-photo-who { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .m-photo a { display: block; margin-top: 6px; text-underline-offset: 3px; }
-.m-connect { display: grid; gap: 14px; max-width: 420px; }
-.m-connect label { font-weight: 500; }
-#modern .m-connect input { display: block; width: 100%; height: 44px; margin-top: 6px; padding: 0 14px; border: 1px solid var(--m-line); border-radius: 12px; background: var(--m-card); font-size: 16px; font-weight: 400; }
-.m-connect-error { color: var(--m-warm); }
 
 /* ---------- Places ---------- */
 .m-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

@@ -1190,23 +1190,24 @@
     return Uint8Array.from(window.atob(b64), function (ch) { return ch.charCodeAt(0); });
   }
   // A self-contained copy of the page can supply the files itself.
-  function fetchScan(id) {
+  function fetchScan(id, dir) {
     if (window.FAMILY_SCAN_SOURCE) return window.FAMILY_SCAN_SOURCE(id);
-    return window.fetch("scans/" + id + ".bin").then(function (r) {
+    return window.fetch(dir + id + ".bin").then(function (r) {
       if (!r.ok) throw new Error("scan " + r.status);
       return r.arrayBuffer();
     }).then(function (b) { return new Uint8Array(b); });
   }
-  function loadScan(id) {
-    if (scanUrls[id]) return scanUrls[id];
+  function loadScan(id) { return loadPicture(id, "scans/", scanUrls); }
+  function loadPicture(id, dir, urls) {
+    if (urls[id]) return urls[id];
     var data = DATA, subtle = window.crypto.subtle;
     if (!scanKey) scanKey = subtle.importKey("raw", bytes(data.scanKey), "AES-GCM", false, ["decrypt"]);
-    return (scanUrls[id] = Promise.all([scanKey, fetchScan(id)]).then(function (r) {
+    return (urls[id] = Promise.all([scanKey, fetchScan(id, dir)]).then(function (r) {
       return subtle.decrypt({ name: "AES-GCM", iv: r[1].subarray(0, 12), additionalData: new TextEncoder().encode(id) }, r[0], r[1].subarray(12));
     }).then(function (buf) {
       if (DATA !== data) throw new Error("locked");
       return URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
-    }).catch(function (e) { delete scanUrls[id]; throw e; }));
+    }).catch(function (e) { delete urls[id]; throw e; }));
   }
   function forgetScans() {
     Object.keys(scanUrls).forEach(function (id) { scanUrls[id].then(URL.revokeObjectURL, function () {}); });
@@ -1460,90 +1461,22 @@
 
   /* =================================================================
      Photos and clippings
-     These never ship with the site. They stay in the owner's private
-     repository and are read from there with a GitHub token that is kept on
-     this device only, sent only to api.github.com, and dropped by Lock.
+     `data.photos` lists them. The pictures are separate files, encrypted
+     with data.scanKey like the scans, so the passcode is all that is needed.
      ================================================================= */
-  var MEDIA_API = "https://api.github.com/repos/jackdengler/private-data-storage/contents/family-tree/media/";
-  var TOKEN_STORE = "dengler-photos-token";
-  var photoUrls = {}, photoList = null;
-  function photoToken(value) {
-    try {
-      if (value === undefined) return window.localStorage.getItem(TOKEN_STORE);
-      if (value) window.localStorage.setItem(TOKEN_STORE, value);
-      else window.localStorage.removeItem(TOKEN_STORE);
-    } catch (e) {}
-    return value || null;
-  }
-  function fetchMedia(name, token) {
-    return window.fetch(MEDIA_API + encodeURIComponent(name), {
-      headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github.raw+json" }, cache: "no-store"
-    }).then(function (r) {
-      if (!r.ok) { var e = new Error("photos " + r.status); e.status = r.status; throw e; }
-      return r;
-    });
-  }
-  function loadPhoto(name) {
-    if (photoUrls[name]) return photoUrls[name];
-    var data = DATA;
-    return (photoUrls[name] = fetchMedia(name, photoToken()).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
-      if (DATA !== data) throw new Error("locked");
-      return URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
-    }).catch(function (e) { delete photoUrls[name]; throw e; }));
-  }
+  var photoUrls = {};
+  // An earlier version kept a GitHub token on the device. It is no longer used.
+  try { window.localStorage.removeItem("dengler-photos-token"); } catch (e) {}
+  function loadPhoto(id) { return loadPicture(id, "photos/", photoUrls); }
   function forgetPhotos() {
-    Object.keys(photoUrls).forEach(function (n) { photoUrls[n].then(URL.revokeObjectURL, function () {}); });
-    photoUrls = {}; photoList = null;
+    Object.keys(photoUrls).forEach(function (id) { photoUrls[id].then(URL.revokeObjectURL, function () {}); });
+    photoUrls = {};
   }
   function buildPhotos() {
-    var page = el("div", "m-page"), doc = el("div", "m-photos"), body = el("div");
+    var page = el("div", "m-page"), doc = el("div", "m-photos"), list = DATA.photos || [];
     doc.appendChild(el("h1", null, "Photos"));
-    doc.appendChild(body);
     page.appendChild(doc);
     ui.stage.appendChild(page);
-    var data = DATA;
-    function here() { return DATA === data && page.isConnected; }
-
-    function connect(message) {
-      body.textContent = "";
-      var form = el("form", "m-connect"), label = el("label", null, "GitHub token"), input = el("input"), go = el("button", "m-primary", "Show photos");
-      form.appendChild(el("p", null, "Photos and clippings are kept in your private storage, not on this website. Paste a GitHub token that can read private-data-storage to see them."));
-      input.type = "password"; input.autocomplete = "off"; input.spellcheck = false; input.required = true;
-      label.appendChild(input);
-      form.appendChild(label);
-      go.type = "submit";
-      form.appendChild(go);
-      form.appendChild(el("p", "m-muted", "The token stays on this device until you lock the archive or disconnect."));
-      var error = el("p", "m-connect-error", message || "");
-      error.setAttribute("role", "alert");
-      form.appendChild(error);
-      form.addEventListener("submit", function (e) {
-        e.preventDefault();
-        if (input.value.trim()) load(input.value.trim());
-      });
-      body.appendChild(form);
-    }
-    function load(token) {
-      body.textContent = "";
-      var status = el("p", "m-muted", "Loading photos…");
-      status.setAttribute("role", "status");
-      body.appendChild(status);
-      fetchMedia("media.json", token).then(function (r) { return r.json(); }).then(function (m) {
-        if (!here()) return;
-        photoToken(token);
-        photoList = m.items;
-        render();
-      }).catch(function (e) {
-        if (!here()) return;
-        if (e.status === 401 || e.status === 403 || e.status === 404) {
-          photoToken(null);
-          connect(e.status === 404 ? "No photos found. Check that the token can read private-data-storage." : "GitHub did not accept that token.");
-          return;
-        }
-        status.textContent = "The photos could not be loaded.";
-        body.appendChild(btn("m-more", "Try again", function () { load(token); }));
-      });
-    }
     function when(date) {
       return api.precisionDate({ date: date, precision: "exact" }) || date;
     }
@@ -1551,8 +1484,8 @@
       var c = el("article", "m-photo");
       if (item.image) {
         var open = btn("m-photo-open", null, function () {
-          openScan({ scans: [{ label: item.title, note: when(item.date), w: item.image.w, h: item.image.h, load: function () { return loadPhoto(item.image.file); },
-            full: item.page && item.page.file !== item.image.file ? { w: item.page.w, h: item.page.h, load: function () { return loadPhoto(item.page.file); } } : null }] }, 0);
+          openScan({ scans: [{ label: item.title, note: when(item.date), w: item.image.w, h: item.image.h, load: function () { return loadPhoto(item.image.id); },
+            full: item.page ? { w: item.page.w, h: item.page.h, load: function () { return loadPhoto(item.page.id); } } : null }] }, 0);
         }, "Open picture: " + item.title), img = el("img");
         img.alt = "";
         img.style.aspectRatio = item.image.w + " / " + item.image.h;
@@ -1573,20 +1506,14 @@
       c.appendChild(a);
       return c;
     }
-    function render() {
-      body.textContent = "";
-      [["", photoList.filter(function (i) { return i.image; })], ["In print", photoList.filter(function (i) { return !i.image; })]].forEach(function (g) {
-        if (!g[1].length) return;
-        if (g[0]) body.appendChild(el("h2", null, g[0]));
-        var grid = el("div", "m-photo-grid");
-        g[1].forEach(function (i) { grid.appendChild(card(i)); });
-        body.appendChild(grid);
-      });
-      body.appendChild(btn("m-more", "Disconnect", function () { photoToken(null); forgetPhotos(); connect(); }));
-    }
-    if (photoList) render();
-    else if (photoToken()) load(photoToken());
-    else connect();
+    [["", list.filter(function (i) { return i.image; })], ["In print", list.filter(function (i) { return !i.image; })]].forEach(function (g) {
+      if (!g[1].length) return;
+      if (g[0]) doc.appendChild(el("h2", null, g[0]));
+      var grid = el("div", "m-photo-grid");
+      g[1].forEach(function (i) { grid.appendChild(card(i)); });
+      doc.appendChild(grid);
+    });
+    if (!list.length) doc.appendChild(el("p", "m-muted", "No photos yet."));
   }
 
   /* =================================================================
@@ -1789,7 +1716,6 @@
     hide: function () { active = false; root.hidden = true; },
     isActive: function () { return active; },
     openPerson: openPerson,
-    forgetToken: function () { photoToken(null); },
     unmount: function () {
       if (fan) fan.pz.stop();
       if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
