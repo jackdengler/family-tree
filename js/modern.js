@@ -296,24 +296,31 @@
      view = { x, y, k }: screen = k * point + (x, y)
      ================================================================= */
   function panZoom(target, opts) {
-    var v = { x: 0, y: 0, k: 1 }, raf = 0;
+    var v = { x: 0, y: 0, k: 1 }, raf = 0, frame = 0;
     var pts = {}, last = null, moved = false;
 
     // Never let the content be dragged completely out of sight.
     function commit() {
+      window.cancelAnimationFrame(frame);
+      frame = 0;
       var b = opts.bounds(), w = target.clientWidth, h = target.clientHeight, m = Math.min(w, h) / 4;
       v.x = Math.max(m - b.x1 * v.k, Math.min(w - m - b.x0 * v.k, v.x));
       v.y = Math.max(m - b.y1 * v.k, Math.min(h - m - b.y0 * v.k, v.y));
       opts.onChange(v);
     }
+    // Two fingers report separately and often: draw once per frame, not per report.
+    function commitSoon() { if (!frame) frame = window.requestAnimationFrame(commit); }
     function clampK(k) { return Math.max(opts.min(), Math.min(opts.max, k)); }
-    function stop() { window.cancelAnimationFrame(raf); }
+    function stop() {
+      window.cancelAnimationFrame(raf);
+      if (frame) commit();
+    }
     function zoomAt(cx, cy, k) {
       k = clampK(k);
       v.x = cx - (cx - v.x) * (k / v.k);
       v.y = cy - (cy - v.y) * (k / v.k);
       v.k = k;
-      commit();
+      commitSoon();
     }
     function animateTo(to) {
       stop();
@@ -355,13 +362,19 @@
       var dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       zoomAt(p.x, p.y, v.k * Math.exp(-Math.max(-120, Math.min(120, dy)) * (e.ctrlKey ? 0.01 : 0.0022)));
     }, { passive: false });
+    function capture(id) { try { target.setPointerCapture(+id); } catch (err) {} }
     target.addEventListener("pointerdown", function (e) {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       stop();
+      // The first finger of a new touch: forget any whose lift was never reported.
+      if (e.isPrimary) { pts = {}; target.classList.remove("is-dragging"); }
       if (!Object.keys(pts).length) moved = false;
       pts[e.pointerId] = local(e);
       last = gesture();
+      if (moved) capture(e.pointerId);
     });
+    // Safari's own page zoom, unless the page is already zoomed and needs a way out.
+    target.addEventListener("gesturestart", function (e) { if (!magnified()) e.preventDefault(); });
     target.addEventListener("pointermove", function (e) {
       if (!pts[e.pointerId]) return;
       var before = pts[e.pointerId], now = local(e);
@@ -369,7 +382,7 @@
       if (!moved) {
         moved = true;
         // Capture only once it is a drag, so plain clicks still reach people.
-        Object.keys(pts).forEach(function (id) { try { target.setPointerCapture(+id); } catch (err) {} });
+        Object.keys(pts).forEach(capture);
         target.classList.add("is-dragging");
       }
       pts[e.pointerId] = now;
@@ -377,7 +390,7 @@
       v.x += g.x - last.x;
       v.y += g.y - last.y;
       if (g.d && last.d) zoomAt(g.x, g.y, v.k * g.d / last.d);
-      else commit();
+      else commitSoon();
       last = g;
     });
     function end(e) {
@@ -405,6 +418,8 @@
       stop: stop
     };
   }
+
+  function magnified() { return !!window.visualViewport && window.visualViewport.scale > 1.01; }
 
   // Part of the stage not covered by the open side panel or the control bars.
   function freeArea() {
@@ -839,7 +854,7 @@
     host.appendChild(layer);
     host.appendChild(el("p", "m-credit", "Natural Earth · GeoNames"));
     var m = window.FAMILY_GEO.map;
-    map = { host: host, canvas: canvas, ctx: canvas.getContext("2d"), layer: layer, century: "", frame: 0, paths: {} };
+    map = { host: host, canvas: canvas, ctx: canvas.getContext("2d"), layer: layer, marks: {}, century: "", paths: {} };
     Object.keys(m).forEach(function (k) { map.paths[k] = new Path2D(m[k]); });
     resolvePlaces();
 
@@ -847,9 +862,7 @@
       min: function () { return Math.max(host.clientWidth, 320) / 72000; },
       max: 6,
       bounds: function () { return { x0: 0, x1: 72000, y0: 8000, y1: 60000 }; },
-      onChange: function () {
-        if (map && !map.frame) map.frame = window.requestAnimationFrame(paintMap);
-      }
+      onChange: paintMap
     });
     fillCenturies();
     var missing = Object.keys(places.missing).length;
@@ -878,7 +891,6 @@
 
   function paintMap() {
     if (!map) return;
-    map.frame = 0;
     var v = map.pz.get(), c = map.canvas, ctx = map.ctx, css = window.getComputedStyle(root);
     var dpr = Math.min(2, window.devicePixelRatio || 1), w = map.host.clientWidth, h = map.host.clientHeight;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
@@ -915,30 +927,37 @@
       if (near) { near.items.push(x); near.count += x.events.length; }
       else groups.push({ x: sx, y: sy, items: [x], count: x.events.length });
     });
-    var focused = document.activeElement && document.activeElement.getAttribute("data-key");
-    map.layer.textContent = "";
+    // Markers are moved and hidden but never removed: a phone loses track of a
+    // finger when the thing it touched disappears.
+    Object.keys(map.marks).forEach(function (k) { map.marks[k].spare = true; });
     var labels = [];
     groups.forEach(function (g) {
       if (g.x < -40 || g.y < -40 || g.x > w + 40 || g.y > h + 40) return;
       var p = g.items[0].place, active = panel && panel.type === "place" && g.items.some(function (x) { return x.place.key === panel.id; });
-      var b = btn("m-marker" + (active ? " is-active" : "") + (p.approx && g.items.length === 1 ? " is-approx" : ""), null, function () { openGroup(g); },
-        p.name + (g.items.length > 1 ? " and " + plural(g.items.length - 1, "nearby place") : "") + ", " + plural(g.count, "event"));
-      b.setAttribute("data-key", p.key);
+      var mark = map.marks[p.key] || (map.marks[p.key] = newMark()), b = mark.el;
+      mark.group = g; mark.spare = false;
+      b.className = "m-marker" + (active ? " is-active" : "") + (p.approx && g.items.length === 1 ? " is-approx" : "");
+      b.setAttribute("aria-label", p.name + (g.items.length > 1 ? " and " + plural(g.items.length - 1, "nearby place") : "") + ", " + plural(g.count, "event"));
       b.style.transform = "translate(" + g.x + "px," + g.y + "px)";
       var size = Math.round(Math.min(38, 17 + Math.sqrt(g.count) * 2.6));
-      var dot = el("span", "m-dot", g.count > 1 ? String(g.count) : "");
-      dot.style.width = dot.style.height = (g.count > 1 ? size : 10) + "px";
-      b.appendChild(dot);
+      mark.dot.textContent = g.count > 1 ? String(g.count) : "";
+      mark.dot.style.width = mark.dot.style.height = (g.count > 1 ? size : 10) + "px";
       // Skip labels that would collide with one already shown.
       var name = p.name.split(",")[0], half = name.length * 3.1 + 4, ly = g.y + size / 2 + 10;
       var clash = groups.some(function (o) { return o !== g && Math.abs(o.x - g.x) < half + 14 && Math.abs(o.y - ly) < 20; }) || labels.some(function (l) { return Math.abs(l.x - g.x) < l.half + half && Math.abs(l.y - ly) < 13; });
-      if (!clash) {
-        labels.push({ x: g.x, y: ly, half: half });
-        b.appendChild(el("span", "m-marker-label", name));
-      }
-      map.layer.appendChild(b);
-      if (focused === p.key) b.focus({ preventScroll: true });
+      if (!clash) labels.push({ x: g.x, y: ly, half: half });
+      mark.label.textContent = name;
+      mark.label.hidden = clash;
     });
+    Object.keys(map.marks).forEach(function (k) { map.marks[k].el.hidden = map.marks[k].spare; });
+  }
+  function newMark() {
+    var mark = { dot: el("span", "m-dot"), label: el("span", "m-marker-label") };
+    mark.el = btn("m-marker", null, function () { openGroup(mark.group); });
+    mark.el.appendChild(mark.dot);
+    mark.el.appendChild(mark.label);
+    map.layer.appendChild(mark.el);
+    return mark;
   }
   function openGroup(g) {
     if (g.items.length > 1 && map.pz.get().k < 5) {
@@ -1503,7 +1522,11 @@
         pz.set(start());
       }).catch(function () { if (mine === turn) status.textContent = "This scan could not be opened. Please try again."; });
     }
-    function refit() { if (shown) pz.set(start()); }
+    var width = 0;
+    function refit() {
+      if (shown) pz.set(stage.clientWidth !== width ? start() : pz.get());
+      width = stage.clientWidth;
+    }
     d.addEventListener("keydown", function (e) {
       if (e.key === "ArrowRight" && scans.length > 1) step(1);
       else if (e.key === "ArrowLeft" && scans.length > 1) step(-1);
@@ -1516,6 +1539,7 @@
       d.remove(); forgetScans();
     });
     d.showModal();
+    width = stage.clientWidth;
     close.focus();
     show();
   }
@@ -1772,7 +1796,16 @@
     return { wrap: wrap, select: s };
   }
 
+  // An iPhone zooms the page into any menu with small type, and the chart, which
+  // handles its own pinches, then has no way back out. Safari obeys this limit
+  // for that zoom only, so pages can still be pinched larger to read.
+  function steadyViewport() {
+    var tag = document.querySelector("meta[name=viewport]");
+    if (tag && navigator.maxTouchPoints > 1 && /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent)) tag.content = "width=device-width, initial-scale=1, maximum-scale=1";
+  }
+
   function buildShell() {
+    steadyViewport();
     root.textContent = "";
     ui = {};
     ui.stage = el("main", "m-stage");
@@ -1940,12 +1973,16 @@
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); ui.openSearch(); }
       else if (e.key === "Escape" && !document.querySelector("dialog[open]")) { if (!ui.closeMenu()) closePanel(); }
     });
-    var resizeTimer = null;
+    if (window.visualViewport) listen(window.visualViewport, "resize", function () { root.classList.toggle("is-magnified", magnified()); });
+    var resizeTimer = null, width = root.clientWidth;
     listen(window, "resize", function () {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(function () {
+        // A phone's address bar changes only the height: leave the view alone.
+        var turned = root.clientWidth !== width;
+        width = root.clientWidth;
         if (!active || !DATA) return;
-        if (view === "tree" && fan) fan.pz.set(fitView());
+        if (view === "tree" && fan) fan.pz.set(turned ? fitView() : fan.pz.get());
         if (view === "places" && map) paintMap();
       }, 120);
     });
@@ -1958,7 +1995,7 @@
 
   function setView(next, keepPanel) {
     if (fan) fan.pz.stop();
-    if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
+    if (map) map.pz.stop();
     view = next;
     if (!keepPanel) closePanel();
     fan = null; map = null;
@@ -1989,7 +2026,7 @@
   var active = false;
   function clearScreen() {
     if (fan) fan.pz.stop();
-    if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
+    if (map) map.pz.stop();
     cleanup.forEach(function (f) { f(); });
     cleanup = [];
     root.textContent = "";
