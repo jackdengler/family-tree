@@ -38,3 +38,11 @@ credited to. Open the page before grading anything "Documented".
 - [x] Photos and clippings are encrypted files in `photos/`, opened with the passcode. The GitHub token step is gone and any saved token is erased.
 - [x] Family data merged from two work streams and refreshed.
 - [x] Checked in a browser at desktop and phone size: all pictures open, no errors, no calls to GitHub.
+
+## Choose the starting person (26 December 2026)
+
+- [x] Menu beside Family Tree: self, brothers and sisters, first cousins, read from the family data
+- [x] Every view shows only people related to the starting person, with relationships worded from their side
+- [x] Computed wording checked against all 369 hand-written blood relationships: 362 identical, 7 differ in style only
+- [x] Origins no longer guesses for a missing parent of the starting person
+- [x] Browser tests at desktop and phone size: all six views, search, reload, lock

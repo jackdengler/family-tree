@@ -6,7 +6,9 @@
   "use strict";
 
   var root = document.getElementById("modern");
-  var api = null, DATA = null, people = {}, sources = {};
+  var api = null, DATA = null, sources = {};
+  var everyone = {}, home = null;   // the whole archive, and the person it was written for
+  var people = {};          // the part of it related to the starting person (DATA.root)
   var kids = {};            // personId -> child ids
   var branchOf = {};        // personId -> 0..3 (grandparent line), or -1
   var ancestors = {};       // direct-line ids
@@ -47,6 +49,7 @@
     fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
     calendar: "M5 6h14v14H5zM5 10h14M9 3v4M15 3v4",
     tree: "M6 5h4v4H6zM14 5h4v4h-4zM10 15h4v4h-4zM8 9v3h8V9M12 12v3",
+    person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20c0-3.5 3-6 7-6s7 2.5 7 6",
     path: "M6 6h8a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h8",
     print: "M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z",
     swap: "M4 8h14l-3-3M20 16H6l3 3",
@@ -84,6 +87,96 @@
     var a = el("span", "m-avatar " + (cls || "") + (b >= 0 ? " m-b" + b : ""), initials(p));
     a.setAttribute("aria-hidden", "true");
     return a;
+  }
+
+  /* =================================================================
+     Starting person
+     The archive is written from one person's side. Starting from a brother,
+     sister or first cousin keeps only the people related to them, and words
+     each relationship from their side.
+     ================================================================= */
+  var START_STORE = "dengler-start";
+  // Every ancestor of a person: how many steps up, and through which child.
+  function climb(id) {
+    var up = {}, queue = [id];
+    up[id] = { n: 0, via: null };
+    while (queue.length) {
+      var c = queue.shift();
+      (everyone[c].parents || []).forEach(function (pid) {
+        if (everyone[pid] && !up[pid]) { up[pid] = { n: up[c].n + 1, via: c }; queue.push(pid); }
+      });
+    }
+    return up;
+  }
+  // The closest blood tie: steps up to the shared ancestor, then down to `id`.
+  function bloodTie(mine, id) {
+    var theirs = climb(id), best = null, shared = 0;
+    Object.keys(theirs).forEach(function (a) {
+      if (!mine[a]) return;
+      var up = mine[a].n, down = theirs[a].n, sum = best ? best.up + best.down : Infinity;
+      if (up + down < sum) { best = { up: up, down: down, id: a }; shared = 1; }
+      else if (up + down === sum) shared++;
+    });
+    if (!best) return null;
+    if (best.up && best.down) {
+      best.half = shared === 1 && [mine, theirs].every(function (m) { return everyone[m[best.id].via].parents.length > 1; });
+    }
+    for (var c = best.id; best.up && mine[c].n > 1;) c = mine[c].via;
+    best.side = everyone[c].sex === "F" ? "Maternal " : "Paternal ";
+    return best;
+  }
+  function ordinal(n) { return n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); }
+  function greats(n) { return n < 1 ? "" : (n > 1 ? ordinal(n) + " " : "") + "great-"; }
+  function relationName(t, sex) {
+    var f = sex === "F", half = t.half ? "half " : "";
+    if (!t.up && !t.down) return "Self";
+    if (!t.down) return t.up === 1 ? (f ? "Mother" : "Father") : t.side + greats(t.up - 2) + (f ? "grandmother" : "grandfather");
+    if (t.up === 1 && t.down === 1) return t.half ? (f ? "Half-sister" : "Half-brother") : f ? "Sister" : "Brother";
+    if (t.up < 2) return "Relative";
+    if (t.down === 1) return t.side + half + greats(t.up - 3) + (t.up > 2 ? "grand-" : "") + (f ? "aunt" : "uncle");
+    var degree = Math.min(t.up, t.down) - 1, gap = Math.abs(t.up - t.down);
+    return t.side + half + (["", "first", "second", "third", "fourth", "fifth"][degree] || ordinal(degree)) + " cousin" +
+      (gap ? " " + (["", "once", "twice", "three times", "four times", "five times"][gap] || gap + " times") + " removed" : "");
+  }
+  function scopePeople() {
+    if (DATA.root === home) { people = everyone; return; }
+    var mine = climb(DATA.root);
+    people = {};
+    function add(id, relation) { people[id] = Object.assign({}, everyone[id], { relation: relation }); }
+    Object.keys(everyone).forEach(function (id) {
+      var t = bloodTie(mine, id);
+      if (t) add(id, relationName(t, everyone[id].sex));
+    });
+    Object.keys(people).forEach(function (id) {
+      (people[id].spouses || []).forEach(function (sp) {
+        var other = everyone[sp.personId];
+        if (!other || people[other.id]) return;
+        // Keep wording such as "Probable second wife".
+        var role = /^(.*\b(?:wife|husband)) of /i.exec(other.relation || "");
+        add(other.id, (role ? role[1] : other.sex === "F" ? "Wife" : "Husband") + " of " + shortName(people[id]));
+      });
+    });
+  }
+  function startGroups() {
+    var mine = climb(home), siblings = [], cousins = [];
+    Object.keys(everyone).forEach(function (id) {
+      var t = bloodTie(mine, id);
+      if (t && t.up === 1 && t.down === 1) siblings.push(id);
+      if (t && t.up === 2 && t.down === 2) cousins.push(id);
+    });
+    return [["", [home]], ["Brothers and sisters", siblings], ["First cousins", cousins]];
+  }
+  function savedStart() {
+    var id = null;
+    try { id = window.localStorage.getItem(START_STORE); } catch (e) {}
+    return startGroups().some(function (g) { return g[1].indexOf(id) !== -1; }) ? id : home;
+  }
+  function startFrom(id) {
+    try { window.localStorage.setItem(START_STORE, id); } catch (e) {}
+    clearScreen();
+    DATA.root = id;
+    scopePeople(); derive(); buildShell(); setView(view);
+    ui.start.focus();
   }
 
   /* =================================================================
@@ -777,7 +870,7 @@
     var doc = el("article", "m-doc");
     var rail = el("nav", "m-rail");
     rail.setAttribute("aria-label", "Chapters");
-    var title = (DATA.meta && DATA.meta.title) || "The Family";
+    var title = DATA.root === home ? (DATA.meta && DATA.meta.title) || "The Family" : shortName(people[DATA.root]) + "’s Family";
     doc.appendChild(el("h1", null, title));
     if (DATA.meta && DATA.meta.subtitle) doc.appendChild(el("p", "m-doc-sub", DATA.meta.subtitle));
 
@@ -895,8 +988,7 @@
   var GEN_NAMES = ["You", "Parents", "Grandparents", "Great-grandparents"];
   function genName(g) {
     if (GEN_NAMES[g]) return GEN_NAMES[g];
-    var n = g - 2, s = n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th";
-    return n + s + " great-grandparents";
+    return ordinal(g - 2) + " great-grandparents";
   }
   function buildResearch() {
     var page = el("div", "m-page"), doc = el("div", "m-research");
@@ -1473,7 +1565,7 @@
     photoUrls = {};
   }
   function buildPhotos() {
-    var page = el("div", "m-page"), doc = el("div", "m-photos"), list = DATA.photos || [];
+    var page = el("div", "m-page"), doc = el("div", "m-photos"), list = (DATA.photos || []).filter(function (i) { return i.people.some(exists); });
     doc.appendChild(el("h1", null, "Photos"));
     page.appendChild(doc);
     ui.stage.appendChild(page);
@@ -1553,6 +1645,23 @@
       .forEach(function (m) { menu.appendChild(btn(null, m[0], function () { toggleMenu(false); m[1](); })); });
     brand.appendChild(bb);
     brand.appendChild(menu);
+
+    // Next to it: whose family is shown
+    var from = selectPill("person", "Start from", startFrom);
+    ui.start = from.select;
+    startGroups().forEach(function (g) {
+      if (!g[1].length) return;
+      var into = ui.start;
+      if (g[0]) { into = el("optgroup"); into.label = g[0]; ui.start.appendChild(into); }
+      g[1].forEach(function (id) {
+        var opt = el("option", null, everyone[id].name.first || shortName(everyone[id]));
+        opt.value = id;
+        into.appendChild(opt);
+      });
+    });
+    ui.start.value = DATA.root;
+    listen(ui.start, "pointerdown", function () { toggleMenu(false); });
+    brand.appendChild(from.wrap);
     root.appendChild(brand);
     function toggleMenu(open) {
       open = open == null ? menu.hidden : open;
@@ -1700,16 +1809,26 @@
      Public interface (used only by js/app.js)
      ================================================================= */
   var active = false;
+  function clearScreen() {
+    if (fan) fan.pz.stop();
+    if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
+    cleanup.forEach(function (f) { f(); });
+    cleanup = [];
+    root.textContent = "";
+    root.classList.remove("has-panel");
+    panel = fan = map = places = panelReturn = pendingPlace = null;
+  }
   window.ModernUI = {
     mount: function (data, helpers) {
       this.unmount();
       api = helpers; DATA = data;
-      people = data.people || {}; sources = data.sources || {};
+      everyone = data.people || {}; sources = data.sources || {};
+      home = data.root;
     },
     show: function () {
       active = true;
       root.hidden = false;
-      if (!ui.stage) { derive(); buildShell(); setView("tree"); }
+      if (!ui.stage) { DATA.root = savedStart(); scopePeople(); derive(); buildShell(); setView("tree"); }
       else if (view === "tree") fan.pz.set(fitView());
       else if (view === "places" && map) paintMap();
     },
@@ -1717,17 +1836,12 @@
     isActive: function () { return active; },
     openPerson: openPerson,
     unmount: function () {
-      if (fan) fan.pz.stop();
-      if (map) { map.pz.stop(); window.cancelAnimationFrame(map.frame); }
-      cleanup.forEach(function (f) { f(); });
-      cleanup = [];
+      clearScreen();
       forgetScans(); forgetPhotos();
-      root.textContent = "";
       root.hidden = true;
-      root.classList.remove("has-panel");
       active = false;
-      api = DATA = panel = fan = map = places = panelReturn = pendingPlace = null;
-      people = {}; sources = {}; kids = {}; branchOf = {}; ancestors = {}; events = []; ui = {};
+      api = DATA = home = null;
+      everyone = {}; people = {}; sources = {}; kids = {}; branchOf = {}; ancestors = {}; events = []; ui = {};
       view = "tree"; timelineMode = "stories";
     }
   };

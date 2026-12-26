@@ -43,7 +43,7 @@ html.ui-modern .page-frame { visibility: hidden; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px;
   border-radius: 22px; background: var(--m-card); box-shadow: var(--m-shadow); font-size: 13px; font-weight: 500; white-space: nowrap;
 }
-.m-brand { position: absolute; z-index: 5; top: 16px; left: 16px; }
+.m-brand { position: absolute; z-index: 5; top: 16px; left: 16px; display: flex; gap: 8px; }
 #modern .m-brand-btn { font: italic 400 20px/1 var(--m-serif); letter-spacing: -.03em; }
 .m-menu { position: absolute; top: 52px; left: 0; min-width: 200px; padding: 8px; border-radius: 16px; background: var(--m-card); box-shadow: var(--m-shadow); }
 .m-menu p { padding: 6px 12px 8px !important; }

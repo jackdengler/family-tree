@@ -65,6 +65,13 @@ places: { "Siennów, Galicia": [49.96, 22.5] }   // exact place text -> [lat, lo
 Regenerate the bundled map data with `cd tools && npm install && npm run build:geo`.
 Map data: Natural Earth, US Census, and GeoNames (CC BY 4.0).
 
+## Starting person
+
+The menu beside **Family Tree** sets whose family is shown: the person the archive was written for,
+their brothers and sisters, or their first cousins. The list comes from the family data, so a cousin
+added there appears by itself. For anyone else, every view keeps only the people related to them, and
+relationships are worked out from their side. The choice is remembered on that device.
+
 ## Photos
 
 The **Photos** view shows pictures and clippings listed in the encrypted family data. The picture

@@ -1279,6 +1279,7 @@
     "Colonial American": { label: "Colonial American (likely English/British)", color: "#8a7857" }
   };
   var ORIGIN_FALLBACK = "Colonial American";
+  var ORIGIN_MISSING = "Not in the tree yet";   // the starting person's own missing parent
 
   // Map a birthplace string to an origin country. Everything American, or with
   // no recorded birthplace, falls into the "Colonial American" bucket — old
@@ -1318,7 +1319,7 @@
       if (!parents.length) { add(id, self, w); return; }
       parents.forEach(function (pid) { walk(pid, w * 0.5); });
       var missing = 2 - parents.length;          // an unknown parent ends the line here
-      if (missing > 0) add(id, self, w * 0.5 * missing);
+      if (missing > 0) add(id, id === rootId ? ORIGIN_MISSING : self, w * 0.5 * missing);
     })(rootId, 1);
 
     var totals = {};
@@ -1425,14 +1426,14 @@
 
     // Honest footnote: what the numbers do and don't claim.
     var traced = data.reduce(function (s, d) {
-      return s + (d.country === ORIGIN_FALLBACK ? 0 : d.fraction);
+      return s + (d.country === ORIGIN_FALLBACK || d.country === ORIGIN_MISSING ? 0 : d.fraction);
     }, 0);
     var note = el("section", "origins-note");
     note.appendChild(el("p", null,
       "Traced to a specific origin country: " + fmtPct(traced) + ". The rest is old " +
       "American family stock whose deeper origin isn’t yet documented — by surname, " +
       "place and church it is very likely English/British colonial, with some German."));
-    note.appendChild(el("p", null,
+    if (data.some(function (d) { return d.country === "England"; })) note.appendChild(el("p", null,
       "Why England reads so low: the colonial English lines (Griswold, Royce, Rice, " +
       "Massure) trace back 7–10 generations, and you inherit only a sliver of your " +
       "blood from any one ancestor that distant — so those proven threads count for " +
