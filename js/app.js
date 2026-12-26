@@ -1180,7 +1180,7 @@
 
   function lockArchive() {
     clearStoredKey();
-    if (modern) { modern.forgetToken(); modern.unmount(); }
+    if (modern) modern.unmount();
     root.classList.remove("ui-modern");
     // Purge every trace of the decrypted data from the DOM.
     clearMap();

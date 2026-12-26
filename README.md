@@ -67,11 +67,9 @@ Map data: Natural Earth, US Census, and GeoNames (CC BY 4.0).
 
 ## Photos
 
-The **Photos** view shows pictures and clippings that are not part of this site. They live in
-the owner's private repository (`family-tree/media/`, listed in `media.json` on its default
-branch) and are read through the GitHub API with a token pasted once. Use a fine-grained token
-with read-only **Contents** access to that one repository. It is kept in `localStorage` on that
-device, sent only to `api.github.com`, and removed by **Disconnect** or **Lock**.
+The **Photos** view shows pictures and clippings listed in the encrypted family data. The picture
+files are in `photos/`, encrypted with the same key as the scans, so the passcode opens them and
+nothing else is needed. The originals and the build script stay in the owner's private repository.
 
 ## Privacy gate & encryption
 
